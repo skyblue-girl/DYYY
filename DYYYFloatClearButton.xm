@@ -124,6 +124,30 @@ static BOOL DYYYShouldHideClearButton(void) {
     return NO;
 }
 
+// fork 修改：原版只在启动时创建按钮，设置里打开开关后必须重启抖音。
+// 改为按开关状态即时创建/移除（NSUserDefaults 变化时调用）。
+void DYYYEnsureFloatClearButton(void) {
+    BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFloatClearButton"];
+    if (!enabled) {
+        if (hideButton) { [hideButton removeFromSuperview]; hideButton = nil; }
+        return;
+    }
+    if (hideButton && hideButton.superview) { updateClearButtonVisibility(); return; }
+    CGFloat buttonSize = [[NSUserDefaults standardUserDefaults] floatForKey:@"DYYYEnableFloatClearButtonSize"] ?: 40.0;
+    hideButton = [[HideUIButton alloc] initWithFrame:CGRectMake(0, 0, buttonSize, buttonSize)];
+    hideButton.alpha = 0.5;
+    NSString *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYHideUIButtonPosition"];
+    if (saved) hideButton.center = CGPointFromString(saved);
+    else {
+        CGSize s = [UIScreen mainScreen].bounds.size;
+        hideButton.center = CGPointMake(s.width - buttonSize / 2 - 5, s.height / 2);
+    }
+    hideButton.hidden = NO;
+    UIWindow *window = getKeyWindow();
+    if (window) [window addSubview:hideButton];
+    updateClearButtonVisibility();
+}
+
 void updateClearButtonVisibility() {
     if (!hideButton) {
         return;
