@@ -128,6 +128,13 @@ static BOOL DYYYShouldHideClearButton(void) {
 // 改为按开关状态即时创建/移除（NSUserDefaults 变化时调用）。
 void DYYYEnsureFloatClearButton(void) {
     BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFloatClearButton"];
+    // 防抖：抖音写 defaults 很频繁，只在开关状态变化时处理，避免主线程风暴
+    static int dyyyLastClearEnabled = -1;
+    if ((int)enabled == dyyyLastClearEnabled &&
+        ((enabled && hideButton && hideButton.superview) || (!enabled && !hideButton))) {
+        return;
+    }
+    dyyyLastClearEnabled = (int)enabled;
     if (!enabled) {
         if (hideButton) { [hideButton removeFromSuperview]; hideButton = nil; }
         return;
