@@ -135,7 +135,7 @@ void DYYYEnsureFloatClearButton(void) {
     if (hideButton && hideButton.superview) { updateClearButtonVisibility(); return; }
     CGFloat buttonSize = [[NSUserDefaults standardUserDefaults] floatForKey:@"DYYYEnableFloatClearButtonSize"] ?: 40.0;
     hideButton = [[HideUIButton alloc] initWithFrame:CGRectMake(0, 0, buttonSize, buttonSize)];
-    hideButton.alpha = 0.5;
+    hideButton.alpha = 1.0; // fork: 不透明
     NSString *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYHideUIButtonPosition"];
     if (saved) hideButton.center = CGPointFromString(saved);
     else {
@@ -226,7 +226,7 @@ void initTargetClassNames(void) {
         self.hiddenViewsList = [NSMutableArray array];
 
         self.originalAlpha = 1.0;
-        self.alpha = 0.5;
+        self.alpha = 1.0; // fork: 不透明
         
         [self loadLockState];
         [self loadIcons];
@@ -304,7 +304,7 @@ void initTargetClassNames(void) {
                                                              }
                                                              [UIView animateWithDuration:0.3
                                                                               animations:^{
-                                                                                strongSelf.alpha = 0.5;
+                                                                                strongSelf.alpha = 1.0; // fork: 不淡出
                                                                               }];
                                                              strongSelf.fadeTimer = nil;
                                                            }];
