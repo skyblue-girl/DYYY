@@ -63,17 +63,17 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                     if ([low containsString:@"upload"] || [low containsString:@"report"] ||
                         [low containsString:@"recordvisit"] || [low containsString:@"visitrecord"]) {
                         IMP orig = method_getImplementation(methods[i]);
-                        NSString *key = [NSString stringWithFormat:@"%@|%@", NSStringFromClass(target), sel];
-                        if (!gCounters[key]) {
-                            gCounters[key] = [NSValue valueWithPointer:orig];
-                            method_setImplementation(methods[i], imp_implementationWithBlock(^id(id self, ...) {
-                                if (DYYYStealthOn(@"DYYYStealthProfileVisit")) {
-                                    DYYYStealthCount(@"profileVisit");
-                                    return nil;
-                                }
-                                return ((id (*)(id, SEL, ...))orig)(self, NSSelectorFromString(sel));
-                            }));
-                        }
+                        SEL selObj = method_getName(methods[i]);
+                        unsigned int argc = method_getNumberOfArguments(methods[i]);
+                        if (argc > 5) continue; // 参数过多的方法不拦，避免转发出错
+                        IMP hook = imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
+                            if (DYYYStealthOn(@"DYYYStealthProfileVisit")) {
+                                DYYYStealthCount(@"profileVisit");
+                                return nil;
+                            }
+                            return ((id (*)(id, SEL, id, id, id))orig)(self, selObj, a1, a2, a3);
+                        });
+                        method_setImplementation(methods[i], hook);
                     }
                 }
                 free(methods);
