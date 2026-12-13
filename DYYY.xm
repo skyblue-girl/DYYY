@@ -7555,6 +7555,7 @@ static Class tabBarButtonClass = nil;
     %orig;
     isInPlayInteractionVC = YES;
     dyyyInteractionViewVisible = YES;
+    DYYYEnsureFloatClearButton(); // fork: 播放页补创建清屏按钮
     updateSpeedButtonVisibility();
     updateClearButtonVisibility();
 }
