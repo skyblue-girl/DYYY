@@ -50,6 +50,35 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         gCounters = [NSMutableDictionary dictionary];
+        // DY778 二进制证据：宿主 AWEProfileRecordHelper 负责主页访客记录上报，拦其上报类方法
+        Class helper = NSClassFromString(@"AWEProfileRecordHelper");
+        if (helper) {
+            for (int pass = 0; pass < 2; pass++) {
+                Class target = pass == 0 ? helper : object_getClass(helper);
+                unsigned int mc = 0;
+                Method *methods = class_copyMethodList(target, &mc);
+                for (unsigned int i = 0; i < mc; i++) {
+                    NSString *sel = NSStringFromSelector(method_getName(methods[i]));
+                    NSString *low = sel.lowercaseString;
+                    if ([low containsString:@"upload"] || [low containsString:@"report"] ||
+                        [low containsString:@"recordvisit"] || [low containsString:@"visitrecord"]) {
+                        IMP orig = method_getImplementation(methods[i]);
+                        NSString *key = [NSString stringWithFormat:@"%@|%@", NSStringFromClass(target), sel];
+                        if (!gCounters[key]) {
+                            gCounters[key] = [NSValue valueWithPointer:orig];
+                            method_setImplementation(methods[i], imp_implementationWithBlock(^id(id self, ...) {
+                                if (DYYYStealthOn(@"DYYYStealthProfileVisit")) {
+                                    DYYYStealthCount(@"profileVisit");
+                                    return nil;
+                                }
+                                return ((id (*)(id, SEL, ...))orig)(self, NSSelectorFromString(sel));
+                            }));
+                        }
+                    }
+                }
+                free(methods);
+            }
+        }
         Class cls = NSClassFromString(@"__NSCFURLSessionTask") ?: [NSURLSessionTask class];
         Method m = class_getInstanceMethod(cls, @selector(resume));
         if (m) gOrigResume = method_setImplementation(m, (IMP)DYYYTaskResumeHook);
