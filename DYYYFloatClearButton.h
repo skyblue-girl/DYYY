@@ -20,7 +20,6 @@ extern BOOL dyyyCommentViewVisible;
 UIWindow *getKeyWindow(void);
 
 void updateClearButtonVisibility(void);
-void DYYYEnsureFloatClearButton(void); // fork: 开关打开即时创建/移除
 void showClearButton(void);
 void hideClearButton(void);
 void initTargetClassNames(void);
