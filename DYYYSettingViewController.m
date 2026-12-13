@@ -460,13 +460,8 @@ typedef NS_ENUM(NSInteger, DYYYSettingItemType) { DYYYSettingItemTypeSwitch, DYY
 #pragma mark - First Launch Agreement
 
 - (void)checkFirstLaunch {
-    BOOL hasAgreed = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYUserAgreementAccepted"];
-
-    if (!hasAgreed) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-          [self showAgreementAlert];
-        });
-    }
+    // fork 修改：去掉用户协议弹窗，直接使用
+    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"DYYYUserAgreementAccepted"];
 }
 
 - (void)showAgreementAlert {
