@@ -3080,6 +3080,17 @@ speedSettingsItem.detail = trimmedText;
                 @"imageName" : @"ic_eyeslash_outlined_16"}];
       [clearButtonItems addObject:enableClearButton];
 
+      // 防撤回（移植自 DouyinHelper）
+      AWESettingItemModel *antiRecallItem = [DYYYSettingsHelper
+          createSettingItem:
+              @{@"identifier" : @"DYYYAntiRecallEnabled",
+                @"title" : @"防撤回",
+                @"subTitle" : @"拦截消息撤回，保留原文显示",
+                @"detail" : @"",
+                @"cellType" : @6,
+                @"imageName" : @"ic_eyeslash_outlined_16"}];
+      [clearButtonItems addObject:antiRecallItem];
+
       // 添加清屏按钮大小配置项
       AWESettingItemModel *clearButtonSizeItem = [[%c(AWESettingItemModel) alloc] init];
       clearButtonSizeItem.identifier = @"DYYYEnableFloatClearButtonSize";
