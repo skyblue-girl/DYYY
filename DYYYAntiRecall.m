@@ -4,6 +4,7 @@
 #import "DYYYUtils.h"
 
 static NSMutableDictionary *gOrig; // "Class|sel" -> NSValue(IMP)
+static NSMutableSet *gRecalledTexts;
 static BOOL DYYYAntiRecallEnabled(void) {
     return [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYAntiRecallEnabled"];
 }
@@ -40,14 +41,17 @@ static IMP DYYYOrigFor(id self, SEL sel) {
 static void DYYYSetRecalledHook(id self, SEL _cmd, BOOL recalled) {
     if (recalled && DYYYAntiRecallEnabled()) {
         DYYYAntiRecallCache(self);
-        static NSTimeInterval lastToast = 0;
-        NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
-        if (now - lastToast > 10) {
-            lastToast = now;
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [DYYYUtils showToast:@"对方撤回了一条消息（已拦截）"];
-            });
-        }
+        @try {
+            for (NSString *key in @[@"text", @"content", @"messageText", @"displayText"]) {
+                if ([self respondsToSelector:NSSelectorFromString(key)]) {
+                    id v = [self valueForKey:key];
+                    if ([v isKindOfClass:NSString.class] && [v length]) {
+                        @synchronized (gRecalledTexts) { [gRecalledTexts addObject:v]; }
+                        break;
+                    }
+                }
+            }
+        } @catch (__unused NSException *e) {}
         return;
     }
     IMP orig = DYYYOrigFor(self, _cmd);
@@ -73,6 +77,19 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         gOrig = [NSMutableDictionary dictionary];
+        gRecalledTexts = [NSMutableSet set];
+        // 被撤回消息在文字右边显示「（已撤回）」
+        Method lm = class_getInstanceMethod([UILabel class], @selector(setText:));
+        IMP lorig = method_getImplementation(lm);
+        method_setImplementation(lm, imp_implementationWithBlock(^(UILabel *label, NSString *text) {
+            if (text.length && DYYYAntiRecallEnabled() &&
+                ![text hasSuffix:@"（已撤回）"]) {
+                BOOL hit = NO;
+                @synchronized (gRecalledTexts) { hit = [gRecalledTexts containsObject:text]; }
+                if (hit) text = [text stringByAppendingString:@"（已撤回）"];
+            }
+            ((void (*)(id, SEL, id))lorig)(label, @selector(setText:), text);
+        }));
         int count = objc_getClassList(NULL, 0);
         Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
         objc_getClassList(classes, count);
