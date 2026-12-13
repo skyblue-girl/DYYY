@@ -202,7 +202,7 @@ void initTargetClassNames(void) {
         self.hiddenViewsList = [NSMutableArray array];
 
         self.originalAlpha = 1.0;
-        self.alpha = 0.5;
+        self.alpha = 1.0;
         
         [self loadLockState];
         [self loadIcons];
@@ -280,7 +280,7 @@ void initTargetClassNames(void) {
                                                              }
                                                              [UIView animateWithDuration:0.3
                                                                               animations:^{
-                                                                                strongSelf.alpha = 0.5;
+                                                                                strongSelf.alpha = 1.0;
                                                                               }];
                                                              strongSelf.fadeTimer = nil;
                                                            }];
