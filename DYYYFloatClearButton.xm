@@ -124,37 +124,6 @@ static BOOL DYYYShouldHideClearButton(void) {
     return NO;
 }
 
-// fork 修改：原版只在启动时创建按钮，设置里打开开关后必须重启抖音。
-// 改为按开关状态即时创建/移除（NSUserDefaults 变化时调用）。
-void DYYYEnsureFloatClearButton(void) {
-    BOOL enabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFloatClearButton"];
-    // 防抖：抖音写 defaults 很频繁，只在开关状态变化时处理，避免主线程风暴
-    static int dyyyLastClearEnabled = -1;
-    if ((int)enabled == dyyyLastClearEnabled &&
-        ((enabled && hideButton && hideButton.superview) || (!enabled && !hideButton))) {
-        return;
-    }
-    dyyyLastClearEnabled = (int)enabled;
-    if (!enabled) {
-        if (hideButton) { [hideButton removeFromSuperview]; hideButton = nil; }
-        return;
-    }
-    if (hideButton && hideButton.superview) { updateClearButtonVisibility(); return; }
-    CGFloat buttonSize = [[NSUserDefaults standardUserDefaults] floatForKey:@"DYYYEnableFloatClearButtonSize"] ?: 40.0;
-    hideButton = [[HideUIButton alloc] initWithFrame:CGRectMake(0, 0, buttonSize, buttonSize)];
-    hideButton.alpha = 1.0; // fork: 不透明
-    NSString *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYHideUIButtonPosition"];
-    if (saved) hideButton.center = CGPointFromString(saved);
-    else {
-        CGSize s = [UIScreen mainScreen].bounds.size;
-        hideButton.center = CGPointMake(s.width - buttonSize / 2 - 5, s.height / 2);
-    }
-    hideButton.hidden = NO;
-    UIWindow *window = getKeyWindow();
-    if (window) [window addSubview:hideButton];
-    updateClearButtonVisibility();
-}
-
 void updateClearButtonVisibility() {
     if (!hideButton) {
         return;
@@ -233,7 +202,7 @@ void initTargetClassNames(void) {
         self.hiddenViewsList = [NSMutableArray array];
 
         self.originalAlpha = 1.0;
-        self.alpha = 1.0; // fork: 不透明
+        self.alpha = 0.5;
         
         [self loadLockState];
         [self loadIcons];
@@ -311,7 +280,7 @@ void initTargetClassNames(void) {
                                                              }
                                                              [UIView animateWithDuration:0.3
                                                                               animations:^{
-                                                                                strongSelf.alpha = 1.0; // fork: 不淡出
+                                                                                strongSelf.alpha = 0.5;
                                                                               }];
                                                              strongSelf.fadeTimer = nil;
                                                            }];
