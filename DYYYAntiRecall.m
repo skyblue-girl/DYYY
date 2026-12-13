@@ -43,7 +43,7 @@ static void DYYYSetRecalledHook(id self, SEL _cmd, BOOL recalled) {
     dispatch_once(&once, ^{
         gOrigSetRecalled = [NSMutableDictionary dictionary];
         int count = objc_getClassList(NULL, 0);
-        Class *classes = malloc(sizeof(Class) * count);
+        Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
         objc_getClassList(classes, count);
         SEL sel = @selector(setRecalled:);
         int hooked = 0;
