@@ -40,9 +40,14 @@ static IMP DYYYOrigFor(id self, SEL sel) {
 static void DYYYSetRecalledHook(id self, SEL _cmd, BOOL recalled) {
     if (recalled && DYYYAntiRecallEnabled()) {
         DYYYAntiRecallCache(self);
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [DYYYUtils showToast:@"对方撤回了一条消息（已拦截）"];
-        });
+        static NSTimeInterval lastToast = 0;
+        NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+        if (now - lastToast > 10) {
+            lastToast = now;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [DYYYUtils showToast:@"对方撤回了一条消息（已拦截）"];
+            });
+        }
         return;
     }
     IMP orig = DYYYOrigFor(self, _cmd);
