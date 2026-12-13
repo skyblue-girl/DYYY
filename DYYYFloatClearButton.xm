@@ -124,6 +124,26 @@ static BOOL DYYYShouldHideClearButton(void) {
     return NO;
 }
 
+// fork 修改：原版只在启动时创建按钮，开关后开/启动时无 keyWindow 都会导致不显示。
+// 改为进入播放页时补创建（不监听 defaults，避免变化风暴）。
+void DYYYEnsureFloatClearButton(void) {
+    if (![[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFloatClearButton"]) return;
+    if (hideButton && hideButton.superview) return;
+    CGFloat buttonSize = [[NSUserDefaults standardUserDefaults] floatForKey:@"DYYYEnableFloatClearButtonSize"] ?: 40.0;
+    if (!hideButton) {
+        hideButton = [[HideUIButton alloc] initWithFrame:CGRectMake(0, 0, buttonSize, buttonSize)];
+        hideButton.alpha = 1.0;
+        NSString *saved = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYHideUIButtonPosition"];
+        if (saved) hideButton.center = CGPointFromString(saved);
+        else {
+            CGSize s = [UIScreen mainScreen].bounds.size;
+            hideButton.center = CGPointMake(s.width - buttonSize / 2 - 5, s.height / 2);
+        }
+    }
+    UIWindow *window = getKeyWindow();
+    if (window) [window addSubview:hideButton];
+}
+
 void updateClearButtonVisibility() {
     if (!hideButton) {
         return;
