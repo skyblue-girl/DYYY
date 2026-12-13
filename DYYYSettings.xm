@@ -3091,6 +3091,22 @@ speedSettingsItem.detail = trimmedText;
                 @"imageName" : @"ic_eyeslash_outlined_16"}];
       [clearButtonItems addObject:antiRecallItem];
 
+      // 隐身护盾（移植自 HJJHelper）
+      NSArray *stealthItems = @[
+        @{@"identifier" : @"DYYYStealthProfileVisit", @"title" : @"主页隐身访问",
+          @"subTitle" : @"阻断主页访客记录上报", @"detail" : @"", @"cellType" : @6,
+          @"imageName" : @"ic_eyeslash_outlined_16"},
+        @{@"identifier" : @"DYYYStealthViewHistory", @"title" : @"作品浏览不留痕",
+          @"subTitle" : @"拦截观影足迹与浏览记录上报", @"detail" : @"", @"cellType" : @6,
+          @"imageName" : @"ic_eyeslash_outlined_16"},
+        @{@"identifier" : @"DYYYStealthReadReceipt", @"title" : @"私信免已读回执",
+          @"subTitle" : @"本地消红点，不向对方发送已读", @"detail" : @"", @"cellType" : @6,
+          @"imageName" : @"ic_eyeslash_outlined_16"},
+      ];
+      for (NSDictionary *dict in stealthItems) {
+          [clearButtonItems addObject:[DYYYSettingsHelper createSettingItem:dict]];
+      }
+
       // 添加清屏按钮大小配置项
       AWESettingItemModel *clearButtonSizeItem = [[%c(AWESettingItemModel) alloc] init];
       clearButtonSizeItem.identifier = @"DYYYEnableFloatClearButtonSize";
