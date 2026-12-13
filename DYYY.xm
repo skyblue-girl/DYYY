@@ -8127,15 +8127,6 @@ static void DYYYRemoveKeyboardObserver(void) {
 
     [[NSUserDefaults standardUserDefaults] addObserver:(NSObject *)self forKeyPath:kDYYYGlobalTransparencyKey options:NSKeyValueObservingOptionNew context:DYYYGlobalTransparencyContext];
 
-    // fork 修改：监听开关变化，即时创建/移除悬浮清屏按钮（免重启）
-    static id dyyyDefaultsObserver = nil;
-    if (!dyyyDefaultsObserver) {
-        dyyyDefaultsObserver = [[NSNotificationCenter defaultCenter]
-            addObserverForName:NSUserDefaultsDidChangeNotification object:nil
-            queue:[NSOperationQueue mainQueue] usingBlock:^(NSNotification *n) {
-                DYYYEnsureFloatClearButton();
-            }];
-    }
     BOOL isEnabled = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYEnableFloatClearButton"];
     if (isEnabled) {
         if (hideButton) {
@@ -8145,7 +8136,7 @@ static void DYYYRemoveKeyboardObserver(void) {
 
         CGFloat buttonSize = [[NSUserDefaults standardUserDefaults] floatForKey:@"DYYYEnableFloatClearButtonSize"] ?: 40.0;
         hideButton = [[HideUIButton alloc] initWithFrame:CGRectMake(0, 0, buttonSize, buttonSize)];
-        hideButton.alpha = 1.0; // fork: 不透明
+        hideButton.alpha = 0.5;
 
         NSString *savedPositionString = [[NSUserDefaults standardUserDefaults] objectForKey:@"DYYYHideUIButtonPosition"];
         if (savedPositionString) {
