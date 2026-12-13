@@ -239,7 +239,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     });
 
     AWESettingsViewModel *viewModel = [[%c(AWESettingsViewModel) alloc] init];
-    viewModel.colorStyle = 0;
+    if ([viewModel respondsToSelector:@selector(setColorStyle:)]) viewModel.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
 
     // 创建主分类列表
     AWESettingSectionModel *mainSection = [[%c(AWESettingSectionModel) alloc] init];
@@ -255,7 +255,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     basicSettingItem.type = 0;
     basicSettingItem.svgIconImageName = @"ic_gearsimplify_outlined_20";
     basicSettingItem.cellType = 26;
-    basicSettingItem.colorStyle = 0;
+    if ([basicSettingItem respondsToSelector:@selector(setColorStyle:)]) basicSettingItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     basicSettingItem.isEnable = YES;
     basicSettingItem.cellTappedBlock = ^{
       // 创建基本设置二级界面的设置项
@@ -795,7 +795,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     uiSettingItem.type = 0;
     uiSettingItem.svgIconImageName = @"ic_ipadiphone_outlined";
     uiSettingItem.cellType = 26;
-    uiSettingItem.colorStyle = 0;
+    if ([uiSettingItem respondsToSelector:@selector(setColorStyle:)]) uiSettingItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     uiSettingItem.isEnable = YES;
     uiSettingItem.cellTappedBlock = ^{
       // 创建界面设置二级界面的设置项
@@ -976,7 +976,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     hideSettingItem.type = 0;
     hideSettingItem.svgIconImageName = @"ic_eyeslash_outlined_20";
     hideSettingItem.cellType = 26;
-    hideSettingItem.colorStyle = 0;
+    if ([hideSettingItem respondsToSelector:@selector(setColorStyle:)]) hideSettingItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     hideSettingItem.isEnable = YES;
     hideSettingItem.cellTappedBlock = ^{
       // 创建隐藏设置二级界面的设置项
@@ -1791,7 +1791,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     removeSettingItem.type = 0;
     removeSettingItem.svgIconImageName = @"ic_doublearrowup_outlined_20";
     removeSettingItem.cellType = 26;
-    removeSettingItem.colorStyle = 0;
+    if ([removeSettingItem respondsToSelector:@selector(setColorStyle:)]) removeSettingItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     removeSettingItem.isEnable = YES;
     removeSettingItem.cellTappedBlock = ^{
       // 创建顶栏移除二级界面的设置项
@@ -1883,7 +1883,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           item.type = 1000;
           item.svgIconImageName = dict[@"imageName"];
           item.cellType = [dict[@"cellType"] integerValue];
-          item.colorStyle = 0;
+          if ([item respondsToSelector:@selector(setColorStyle:)]) item.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
           item.isEnable = YES;
           item.isSwitchOn = [DYYYSettingsHelper getUserDefaults:item.identifier];
           __weak AWESettingItemModel *weakItem = item;
@@ -1913,7 +1913,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     enhanceSettingItem.type = 0;
     enhanceSettingItem.svgIconImageName = @"ic_squaresplit_outlined_20";
     enhanceSettingItem.cellType = 26;
-    enhanceSettingItem.colorStyle = 0;
+    if ([enhanceSettingItem respondsToSelector:@selector(setColorStyle:)]) enhanceSettingItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     enhanceSettingItem.isEnable = YES;
     enhanceSettingItem.cellTappedBlock = ^{
       // 创建增强设置二级界面的设置项
@@ -2927,7 +2927,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
     floatButtonSettingItem.type = 0;
     floatButtonSettingItem.svgIconImageName = @"ic_gongchuang_outlined_20";
     floatButtonSettingItem.cellType = 26;
-    floatButtonSettingItem.colorStyle = 0;
+    if ([floatButtonSettingItem respondsToSelector:@selector(setColorStyle:)]) floatButtonSettingItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     floatButtonSettingItem.isEnable = YES;
     floatButtonSettingItem.cellTappedBlock = ^{
       // 创建悬浮按钮设置二级界面的设置项
@@ -2952,7 +2952,7 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
       speedSettingsItem.type = 0;
       speedSettingsItem.svgIconImageName = @"ic_speed_outlined_20";
       speedSettingsItem.cellType = 26;
-      speedSettingsItem.colorStyle = 0;
+      if ([speedSettingsItem respondsToSelector:@selector(setColorStyle:)]) speedSettingsItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
       speedSettingsItem.isEnable = YES;
 
       // 获取已保存的倍速数值设置
@@ -2984,7 +2984,7 @@ speedSettingsItem.detail = trimmedText;
       autoRestoreSpeedItem.type = 1000;
       autoRestoreSpeedItem.svgIconImageName = @"ic_switch_outlined";
       autoRestoreSpeedItem.cellType = 6;
-      autoRestoreSpeedItem.colorStyle = 0;
+      if ([autoRestoreSpeedItem respondsToSelector:@selector(setColorStyle:)]) autoRestoreSpeedItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
       autoRestoreSpeedItem.isEnable = YES;
       autoRestoreSpeedItem.isSwitchOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYAutoRestoreSpeed"];
       autoRestoreSpeedItem.switchChangedBlock = ^{
@@ -3001,7 +3001,7 @@ speedSettingsItem.detail = trimmedText;
       showXItem.type = 1000;
       showXItem.svgIconImageName = @"ic_pensketch_outlined_20";
       showXItem.cellType = 6;
-      showXItem.colorStyle = 0;
+      if ([showXItem respondsToSelector:@selector(setColorStyle:)]) showXItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
       showXItem.isEnable = YES;
       showXItem.isSwitchOn = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYSpeedButtonShowX"];
       showXItem.switchChangedBlock = ^{
@@ -3020,7 +3020,7 @@ speedSettingsItem.detail = trimmedText;
       buttonSizeItem.type = 0;
       buttonSizeItem.svgIconImageName = @"ic_zoomin_outlined_20";
       buttonSizeItem.cellType = 26;
-      buttonSizeItem.colorStyle = 0;
+      if ([buttonSizeItem respondsToSelector:@selector(setColorStyle:)]) buttonSizeItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
       buttonSizeItem.isEnable = YES;
       buttonSizeItem.cellTappedBlock = ^{
         NSString *currentValue = [NSString stringWithFormat:@"%.0f", currentButtonSize];
@@ -3090,7 +3090,7 @@ speedSettingsItem.detail = trimmedText;
       clearButtonSizeItem.type = 0;
       clearButtonSizeItem.svgIconImageName = @"ic_zoomin_outlined_20";
       clearButtonSizeItem.cellType = 26;
-      clearButtonSizeItem.colorStyle = 0;
+      if ([clearButtonSizeItem respondsToSelector:@selector(setColorStyle:)]) clearButtonSizeItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
       clearButtonSizeItem.isEnable = YES;
       clearButtonSizeItem.cellTappedBlock = ^{
         NSString *currentValue = [NSString stringWithFormat:@"%.0f", currentClearButtonSize];
@@ -3217,7 +3217,7 @@ speedSettingsItem.detail = trimmedText;
     backupItem.type = 0;
     backupItem.svgIconImageName = @"ic_memorycard_outlined_20";
     backupItem.cellType = 26;
-    backupItem.colorStyle = 0;
+    if ([backupItem respondsToSelector:@selector(setColorStyle:)]) backupItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     backupItem.isEnable = YES;
     backupItem.cellTappedBlock = ^{
       // 获取所有以DYYY开头的NSUserDefaults键值
@@ -3307,7 +3307,7 @@ speedSettingsItem.detail = trimmedText;
     restoreItem.type = 0;
     restoreItem.svgIconImageName = @"ic_phonearrowup_outlined_20";
     restoreItem.cellType = 26;
-    restoreItem.colorStyle = 0;
+    if ([restoreItem respondsToSelector:@selector(setColorStyle:)]) restoreItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     restoreItem.isEnable = YES;
     restoreItem.cellTappedBlock = ^{
       UIDocumentPickerViewController *documentPicker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:@[ @"public.json", @"public.text" ] inMode:UIDocumentPickerModeImport];
@@ -3405,7 +3405,7 @@ speedSettingsItem.detail = trimmedText;
     cleanSettingsItem.type = 0;
     cleanSettingsItem.svgIconImageName = @"ic_trash_outlined_20";
     cleanSettingsItem.cellType = 26;
-    cleanSettingsItem.colorStyle = 0;
+    if ([cleanSettingsItem respondsToSelector:@selector(setColorStyle:)]) cleanSettingsItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     cleanSettingsItem.isEnable = YES;
     cleanSettingsItem.cellTappedBlock = ^{
       [DYYYBottomAlertView showAlertWithTitle:@"清除设置"
@@ -3491,7 +3491,7 @@ speedSettingsItem.detail = trimmedText;
     cleanCacheItem.type = 0;
     cleanCacheItem.svgIconImageName = @"ic_broom_outlined";
     cleanCacheItem.cellType = 26;
-    cleanCacheItem.colorStyle = 0;
+    if ([cleanCacheItem respondsToSelector:@selector(setColorStyle:)]) cleanCacheItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     cleanCacheItem.isEnable = NO;
     cleanCacheItem.detail = @"计算中...";
     __block unsigned long long initialSize = 0;
@@ -3566,7 +3566,7 @@ speedSettingsItem.detail = trimmedText;
     aboutItem.type = 0;
     aboutItem.iconImageName = @"awe-settings-icon-about";
     aboutItem.cellType = 26;
-    aboutItem.colorStyle = 0;
+    if ([aboutItem respondsToSelector:@selector(setColorStyle:)]) aboutItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     aboutItem.isEnable = YES;
     aboutItem.cellTappedBlock = ^{
       [DYYYSettingsHelper showAboutDialog:@"关于DYYY"
@@ -3590,7 +3590,7 @@ speedSettingsItem.detail = trimmedText;
     licenseItem.type = 0;
     licenseItem.iconImageName = @"awe-settings-icon-opensource-notice";
     licenseItem.cellType = 26;
-    licenseItem.colorStyle = 0;
+    if ([licenseItem respondsToSelector:@selector(setColorStyle:)]) licenseItem.colorStyle = 0; // fork: 41.5.0 无此属性防闪退
     licenseItem.isEnable = YES;
     licenseItem.cellTappedBlock = ^{
       [DYYYSettingsHelper showAboutDialog:@"MIT License"
