@@ -774,12 +774,33 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           [securityItems addObject:item];
       }
 
+      // 【隐私防护】分类（防撤回移植自 DouyinHelper，隐身护盾移植自 HJJHelper/DY778）
+      NSMutableArray<AWESettingItemModel *> *privacyItems = [NSMutableArray array];
+      NSArray *privacySettings = @[
+          @{@"identifier" : @"DYYYAntiRecallEnabled", @"title" : @"防撤回",
+            @"subTitle" : @"拦截消息撤回，保留原文显示", @"detail" : @"", @"cellType" : @6,
+            @"imageName" : @"ic_eyeslash_outlined_16"},
+          @{@"identifier" : @"DYYYStealthProfileVisit", @"title" : @"主页隐身访问",
+            @"subTitle" : @"阻断主页访客记录上报", @"detail" : @"", @"cellType" : @6,
+            @"imageName" : @"ic_eyeslash_outlined_16"},
+          @{@"identifier" : @"DYYYStealthViewHistory", @"title" : @"作品浏览不留痕",
+            @"subTitle" : @"拦截观影足迹与浏览记录上报", @"detail" : @"", @"cellType" : @6,
+            @"imageName" : @"ic_eyeslash_outlined_16"},
+          @{@"identifier" : @"DYYYStealthReadReceipt", @"title" : @"私信免已读回执",
+            @"subTitle" : @"本地消红点，不向对方发送已读", @"detail" : @"", @"cellType" : @6,
+            @"imageName" : @"ic_eyeslash_outlined_16"},
+      ];
+      for (NSDictionary *dict in privacySettings) {
+          [privacyItems addObject:[DYYYSettingsHelper createSettingItem:dict]];
+      }
+
       // 创建并组织所有section
       NSMutableArray *sections = [NSMutableArray array];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"外观设置" items:appearanceItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"视频播放" items:videoItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"杂项设置" items:miscellaneousItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"过滤与屏蔽" footerTitle:@"请不要同时开启过多过滤推荐项目，这会增大视频流加载延迟。" items:filterItems]];
+      [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"隐私防护" items:privacyItems]];
       [sections addObject:[DYYYSettingsHelper createSectionWithTitle:@"二次确认" items:securityItems]];
 
       // 创建并推入二级设置页面
@@ -3080,32 +3101,6 @@ speedSettingsItem.detail = trimmedText;
                 @"imageName" : @"ic_eyeslash_outlined_16"}];
       [clearButtonItems addObject:enableClearButton];
 
-      // 防撤回（移植自 DouyinHelper）
-      AWESettingItemModel *antiRecallItem = [DYYYSettingsHelper
-          createSettingItem:
-              @{@"identifier" : @"DYYYAntiRecallEnabled",
-                @"title" : @"防撤回",
-                @"subTitle" : @"拦截消息撤回，保留原文显示",
-                @"detail" : @"",
-                @"cellType" : @6,
-                @"imageName" : @"ic_eyeslash_outlined_16"}];
-      [clearButtonItems addObject:antiRecallItem];
-
-      // 隐身护盾（移植自 HJJHelper）
-      NSArray *stealthItems = @[
-        @{@"identifier" : @"DYYYStealthProfileVisit", @"title" : @"主页隐身访问",
-          @"subTitle" : @"阻断主页访客记录上报", @"detail" : @"", @"cellType" : @6,
-          @"imageName" : @"ic_eyeslash_outlined_16"},
-        @{@"identifier" : @"DYYYStealthViewHistory", @"title" : @"作品浏览不留痕",
-          @"subTitle" : @"拦截观影足迹与浏览记录上报", @"detail" : @"", @"cellType" : @6,
-          @"imageName" : @"ic_eyeslash_outlined_16"},
-        @{@"identifier" : @"DYYYStealthReadReceipt", @"title" : @"私信免已读回执",
-          @"subTitle" : @"本地消红点，不向对方发送已读", @"detail" : @"", @"cellType" : @6,
-          @"imageName" : @"ic_eyeslash_outlined_16"},
-      ];
-      for (NSDictionary *dict in stealthItems) {
-          [clearButtonItems addObject:[DYYYSettingsHelper createSettingItem:dict]];
-      }
 
       // 添加清屏按钮大小配置项
       AWESettingItemModel *clearButtonSizeItem = [[%c(AWESettingItemModel) alloc] init];
