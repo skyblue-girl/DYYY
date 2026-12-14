@@ -133,21 +133,19 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
         // Yuki 证据：确切宿主方法 markConversationAsRead:...sendToServer:，
         // 免已读时把 sendToServer 改 NO，本地消红点、服务器不知道
         {
-            SEL sels[] = {
-                @selector(markConversationAsRead:tillPullIndex:tillBadgeCount:tillMuteReadBadgeCountInfos:sendToServer:completion:),
-            };
+            SEL selMark = @selector(markConversationAsRead:tillPullIndex:tillBadgeCount:tillMuteReadBadgeCountInfos:sendToServer:completion:);
             int count = objc_getClassList(NULL, 0);
             Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
             objc_getClassList(classes, count);
             for (int i = 0; i < count; i++) {
-                Method m = class_getInstanceMethod(classes[i], sels[0]);
+                Method m = class_getInstanceMethod(classes[i], selMark);
                 if (!m) continue;
                 // 只处理本类定义的方法，避免重复 hook 父类
                 unsigned int mc = 0;
                 Method *list = class_copyMethodList(classes[i], &mc);
                 BOOL own = NO;
                 for (unsigned int j = 0; j < mc; j++)
-                    if (method_getName(list[j]) == sels[0]) { own = YES; break; }
+                    if (method_getName(list[j]) == selMark) { own = YES; break; }
                 free(list);
                 if (!own) continue;
                 IMP orig = method_getImplementation(m);
@@ -155,7 +153,7 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                     ^(id self, id conv, long long idx, long long badge, id infos, BOOL send, id completion) {
                         if (DYYYStealthOn(@"DYYYStealthReadReceipt")) send = NO;
                         ((void (*)(id, SEL, id, long long, long long, id, BOOL, id))orig)(
-                            self, sels[0], conv, idx, badge, infos, send, completion);
+                            self, selMark, conv, idx, badge, infos, send, completion);
                     }));
             }
             free(classes);
