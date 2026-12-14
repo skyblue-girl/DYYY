@@ -63,7 +63,8 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                     NSString *sel = NSStringFromSelector(method_getName(methods[i]));
                     NSString *low = sel.lowercaseString;
                     if ([low containsString:@"upload"] || [low containsString:@"report"] ||
-                        [low containsString:@"recordvisit"] || [low containsString:@"visitrecord"]) {
+                        [low containsString:@"recordvisit"] || [low containsString:@"visitrecord"] ||
+                        [low containsString:@"postprofilerecord"] || [low containsString:@"profilerecord"]) {
                         IMP orig = method_getImplementation(methods[i]);
                         SEL selObj = method_getName(methods[i]);
                         unsigned int argc = method_getNumberOfArguments(methods[i]);
@@ -109,7 +110,8 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                         SEL selObj = method_getName(methods[j]);
                         method_setImplementation(methods[j],
                             imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
-                                if (DYYYStealthOn(@"DYYYStealthReadReceipt")) {
+                                if (DYYYStealthOn(@"DYYYStealthReadReceipt") ||
+                        DYYYStealthOn(@"DYYYStealthProfileVisit")) {
                                     DYYYStealthCount(@"readReceipt");
                                     return nil;
                                 }
@@ -130,7 +132,8 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
             IMP worig = method_getImplementation(wm);
             method_setImplementation(wm, imp_implementationWithBlock(
                 ^(id self, id message, void (^handler)(NSError *)) {
-                    if (DYYYStealthOn(@"DYYYStealthReadReceipt")) {
+                    if (DYYYStealthOn(@"DYYYStealthReadReceipt") ||
+                        DYYYStealthOn(@"DYYYStealthProfileVisit")) {
                         @try {
                             NSString *text = nil;
                             if ([message respondsToSelector:@selector(string)]) text = [message string];
@@ -140,8 +143,11 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                                     text = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
                             }
                             NSString *low = text.lowercaseString;
-                            if (low && ([low containsString:@"read"] || [low containsString:@"ack"] ||
-                                        [low containsString:@"seen"])) {
+                            if (low && ((DYYYStealthOn(@"DYYYStealthReadReceipt") &&
+                                         ([low containsString:@"read"] || [low containsString:@"ack"] ||
+                                          [low containsString:@"seen"])) ||
+                                        (DYYYStealthOn(@"DYYYStealthProfileVisit") &&
+                                         ([low containsString:@"visitor"] || [low containsString:@"profile"])))) {
                                 DYYYStealthCount(@"readReceiptWS");
                                 if (handler) handler(nil);
                                 return;
