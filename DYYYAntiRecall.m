@@ -6,7 +6,14 @@
 static NSMutableDictionary *gOrig; // "Class|sel" -> NSValue(IMP)
 static NSMutableSet *gRecalledTexts;
 static BOOL DYYYAntiRecallEnabled(void) {
-    return [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYAntiRecallEnabled"];
+    static BOOL cached = NO;
+    static NSTimeInterval lastRefresh = 0;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (now - lastRefresh > 2) {
+        lastRefresh = now;
+        cached = [[NSUserDefaults standardUserDefaults] boolForKey:@"DYYYAntiRecallEnabled"];
+    }
+    return cached;
 }
 static void DYYYAntiRecallCache(id message) {
     @try {
@@ -82,7 +89,7 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
         Method lm = class_getInstanceMethod([UILabel class], @selector(setText:));
         IMP lorig = method_getImplementation(lm);
         method_setImplementation(lm, imp_implementationWithBlock(^(UILabel *label, NSString *text) {
-            if (text.length && DYYYAntiRecallEnabled() &&
+            if (text.length && gRecalledTexts.count && DYYYAntiRecallEnabled() &&
                 ![text hasSuffix:@"（已撤回）"]) {
                 BOOL hit = NO;
                 @synchronized (gRecalledTexts) { hit = [gRecalledTexts containsObject:text]; }
