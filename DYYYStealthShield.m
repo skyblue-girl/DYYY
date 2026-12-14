@@ -4,13 +4,27 @@
 static NSMutableDictionary *gCounters;
 static IMP gOrigResume;
 static BOOL DYYYStealthOn(NSString *key) {
-    return [[NSUserDefaults standardUserDefaults] boolForKey:key];
+    // 缓存开关状态，避免高频拦截里反复读 defaults 烧 CPU
+    static NSMutableDictionary *cache;
+    static NSTimeInterval lastRefresh = 0;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    @synchronized ([DYYYStealthShield class]) {
+        if (!cache || now - lastRefresh > 2) {
+            cache = [NSMutableDictionary dictionary];
+            lastRefresh = now;
+        }
+        NSNumber *v = cache[key];
+        if (!v) {
+            v = @([[NSUserDefaults standardUserDefaults] boolForKey:key]);
+            cache[key] = v;
+        }
+        return v.boolValue;
+    }
 }
 static void DYYYStealthCount(NSString *key) {
     @synchronized (gCounters) {
         gCounters[key] = @([gCounters[key] integerValue] + 1);
     }
-    NSLog(@"[DYYY] 隐身护盾拦截 %@ 累计 %@", key, gCounters[key]);
 }
 // 返回命中的类别 key，未命中 nil。关键词为抖音上报接口常见片段（HJJ 原版地址加密，此为等效实现）
 static NSString *DYYYStealthMatch(NSString *url) {
