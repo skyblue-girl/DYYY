@@ -115,9 +115,7 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                 for (unsigned int i = 0; i < mc; i++) {
                     NSString *sel = NSStringFromSelector(method_getName(methods[i]));
                     NSString *low = sel.lowercaseString;
-                    if ([low containsString:@"upload"] || [low containsString:@"report"] ||
-                        [low containsString:@"recordvisit"] || [low containsString:@"visitrecord"] ||
-                        [low containsString:@"postprofilerecord"] || [low containsString:@"profilerecord"]) {
+                    if ([low hasPrefix:@"postprofilerecord"]) {
                         IMP orig = method_getImplementation(methods[i]);
                         SEL selObj = method_getName(methods[i]);
                         unsigned int argc = method_getNumberOfArguments(methods[i]);
@@ -130,44 +128,6 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                 }
                 free(methods);
             }
-        }
-        // 群聊已读走 IM 长连接，网络层拦不到：扫描 IM 类的已读上报方法直接拦截
-        {
-            int count = objc_getClassList(NULL, 0);
-            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
-            objc_getClassList(classes, count);
-            NSArray *needles = @[@"readreceipt", @"markread", @"sendread", @"reportread",
-                                 @"readindex", @"updateread", @"syncRead".lowercaseString];
-            int hooked = 0;
-            for (int i = 0; i < count; i++) {
-                Class cls2 = classes[i];
-                NSString *name = NSStringFromClass(cls2);
-                if (![name containsString:@"IM"] && ![name containsString:@"Message"] &&
-                    ![name containsString:@"Chat"]) continue;
-                for (int pass = 0; pass < 2; pass++) {
-                    Class target = pass == 0 ? cls2 : object_getClass(cls2);
-                    unsigned int mc = 0;
-                    Method *methods = class_copyMethodList(target, &mc);
-                    for (unsigned int j = 0; j < mc; j++) {
-                        NSString *sel = NSStringFromSelector(method_getName(methods[j]));
-                        NSString *low = sel.lowercaseString;
-                        BOOL hit = NO;
-                        for (NSString *n in needles) if ([low containsString:n]) { hit = YES; break; }
-                        if (!hit) continue;
-                        if (method_getNumberOfArguments(methods[j]) > 5) continue;
-                        if (!DYYYMethodTypesSafe(methods[j])) continue;
-                        IMP orig = method_getImplementation(methods[j]);
-                        SEL selObj = method_getName(methods[j]);
-                        method_setImplementation(methods[j],
-                            DYYYMakeHookIMP(methods[j], orig, selObj,
-                                            @"DYYYStealthReadReceipt", @"readReceipt"));
-                        hooked++;
-                    }
-                    free(methods);
-                }
-            }
-            free(classes);
-            NSLog(@"[DYYY] 免已读 IM 方法拦截 %d 处", hooked);
         }
         // HJJ 证据：拦 NSURLSessionWebSocketTask 长连接，已读回执走这里
         Class wsCls = NSClassFromString(@"__NSCFURLSessionWebSocketTask") ?: [NSURLSessionWebSocketTask class];
