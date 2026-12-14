@@ -129,6 +129,61 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                 free(methods);
             }
         }
+
+        // Yuki 证据：确切宿主方法 markConversationAsRead:...sendToServer:，
+        // 免已读时把 sendToServer 改 NO，本地消红点、服务器不知道
+        {
+            SEL sels[] = {
+                @selector(markConversationAsRead:tillPullIndex:tillBadgeCount:tillMuteReadBadgeCountInfos:sendToServer:completion:),
+            };
+            int count = objc_getClassList(NULL, 0);
+            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
+            objc_getClassList(classes, count);
+            for (int i = 0; i < count; i++) {
+                Method m = class_getInstanceMethod(classes[i], sels[0]);
+                if (!m) continue;
+                // 只处理本类定义的方法，避免重复 hook 父类
+                unsigned int mc = 0;
+                Method *list = class_copyMethodList(classes[i], &mc);
+                BOOL own = NO;
+                for (unsigned int j = 0; j < mc; j++)
+                    if (method_getName(list[j]) == sels[0]) { own = YES; break; }
+                free(list);
+                if (!own) continue;
+                IMP orig = method_getImplementation(m);
+                method_setImplementation(m, imp_implementationWithBlock(
+                    ^(id self, id conv, long long idx, long long badge, id infos, BOOL send, id completion) {
+                        if (DYYYStealthOn(@"DYYYStealthReadReceipt")) send = NO;
+                        ((void (*)(id, SEL, id, long long, long long, id, BOOL, id))orig)(
+                            self, sels[0], conv, idx, badge, infos, send, completion);
+                    }));
+            }
+            free(classes);
+            // markAllConversationsAsReadWithSendToServerFlag: 同理
+            SEL selAll = @selector(markAllConversationsAsReadWithSendToServerFlag:);
+            SEL selStranger = @selector(markStrangerBoxConversationsAsReadWithSendToServerFlag:);
+            int count2 = objc_getClassList(NULL, 0);
+            Class *classes2 = (__unsafe_unretained Class *)malloc(sizeof(Class) * count2);
+            objc_getClassList(classes2, count2);
+            for (int i = 0; i < count2; i++) {
+                for (int k = 0; k < 2; k++) {
+                    SEL sel = k == 0 ? selAll : selStranger;
+                    unsigned int mc = 0;
+                    Method *list = class_copyMethodList(classes2[i], &mc);
+                    for (unsigned int j = 0; j < mc; j++) {
+                        if (method_getName(list[j]) != sel) continue;
+                        IMP orig = method_getImplementation(list[j]);
+                        method_setImplementation(list[j], imp_implementationWithBlock(
+                            ^(id self, BOOL flag) {
+                                if (DYYYStealthOn(@"DYYYStealthReadReceipt")) flag = NO;
+                                ((void (*)(id, SEL, BOOL))orig)(self, sel, flag);
+                            }));
+                    }
+                    free(list);
+                }
+            }
+            free(classes2);
+        }
         // HJJ 证据：拦 NSURLSessionWebSocketTask 长连接，已读回执走这里
         Class wsCls = NSClassFromString(@"__NSCFURLSessionWebSocketTask") ?: [NSURLSessionWebSocketTask class];
         Method wm = class_getInstanceMethod(wsCls, @selector(sendMessage:completionHandler:));
