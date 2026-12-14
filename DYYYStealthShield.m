@@ -47,6 +47,19 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
     } @catch (__unused NSException *e) {}
     ((void (*)(id, SEL))gOrigResume)(self, _cmd);
 }
+
+// 只拦参数全为对象、返回对象/void/BOOL 的方法，避免把整数参数当对象转发崩溃
+static BOOL DYYYMethodTypesSafe(Method m) {
+    char buf[256];
+    method_getReturnType(m, buf, sizeof(buf));
+    if (!(buf[0] == '@' || buf[0] == 'v' || buf[0] == 'B' || buf[0] == 'c')) return NO;
+    unsigned int argc = method_getNumberOfArguments(m);
+    for (unsigned int i = 2; i < argc; i++) {
+        method_getArgumentType(m, i, buf, sizeof(buf));
+        if (buf[0] != '@') return NO;
+    }
+    return YES;
+}
 @implementation DYYYStealthShield
 + (void)install {
     static dispatch_once_t once;
@@ -69,6 +82,7 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                         SEL selObj = method_getName(methods[i]);
                         unsigned int argc = method_getNumberOfArguments(methods[i]);
                         if (argc > 5) continue; // 参数过多的方法不拦，避免转发出错
+                        if (!DYYYMethodTypesSafe(methods[i])) continue;
                         IMP hook = imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
                             if (DYYYStealthOn(@"DYYYStealthProfileVisit")) {
                                 DYYYStealthCount(@"profileVisit");
@@ -106,6 +120,7 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                         for (NSString *n in needles) if ([low containsString:n]) { hit = YES; break; }
                         if (!hit) continue;
                         if (method_getNumberOfArguments(methods[j]) > 5) continue;
+                        if (!DYYYMethodTypesSafe(methods[j])) continue;
                         IMP orig = method_getImplementation(methods[j]);
                         SEL selObj = method_getName(methods[j]);
                         method_setImplementation(methods[j],
