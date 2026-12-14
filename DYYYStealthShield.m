@@ -27,7 +27,9 @@ static NSString *DYYYStealthMatch(NSString *url) {
     if (DYYYStealthOn(@"DYYYStealthReadReceipt") &&
         ([u containsString:@"read_receipt"] || [u containsString:@"mark_read"] ||
          [u containsString:@"im/read"] || [u containsString:@"message/read"] ||
-         [u containsString:@"read_status"]))
+         [u containsString:@"read_status"] || [u containsString:@"read_index"] ||
+         [u containsString:@"readindex"] || [u containsString:@"im/ack"] ||
+         [u containsString:@"message_ack"] || [u containsString:@"seen_status"]))
         return @"readReceipt";
     return nil;
 }
@@ -78,6 +80,48 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
                 }
                 free(methods);
             }
+        }
+        // 群聊已读走 IM 长连接，网络层拦不到：扫描 IM 类的已读上报方法直接拦截
+        {
+            int count = objc_getClassList(NULL, 0);
+            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
+            objc_getClassList(classes, count);
+            NSArray *needles = @[@"readreceipt", @"markread", @"sendread", @"reportread",
+                                 @"readindex", @"updateread", @"syncRead".lowercaseString];
+            int hooked = 0;
+            for (int i = 0; i < count; i++) {
+                Class cls2 = classes[i];
+                NSString *name = NSStringFromClass(cls2);
+                if (![name containsString:@"IM"] && ![name containsString:@"Message"] &&
+                    ![name containsString:@"Chat"]) continue;
+                for (int pass = 0; pass < 2; pass++) {
+                    Class target = pass == 0 ? cls2 : object_getClass(cls2);
+                    unsigned int mc = 0;
+                    Method *methods = class_copyMethodList(target, &mc);
+                    for (unsigned int j = 0; j < mc; j++) {
+                        NSString *sel = NSStringFromSelector(method_getName(methods[j]));
+                        NSString *low = sel.lowercaseString;
+                        BOOL hit = NO;
+                        for (NSString *n in needles) if ([low containsString:n]) { hit = YES; break; }
+                        if (!hit) continue;
+                        if (method_getNumberOfArguments(methods[j]) > 5) continue;
+                        IMP orig = method_getImplementation(methods[j]);
+                        SEL selObj = method_getName(methods[j]);
+                        method_setImplementation(methods[j],
+                            imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
+                                if (DYYYStealthOn(@"DYYYStealthReadReceipt")) {
+                                    DYYYStealthCount(@"readReceipt");
+                                    return nil;
+                                }
+                                return ((id (*)(id, SEL, id, id, id))orig)(self, selObj, a1, a2, a3);
+                            }));
+                        hooked++;
+                    }
+                    free(methods);
+                }
+            }
+            free(classes);
+            NSLog(@"[DYYY] 免已读 IM 方法拦截 %d 处", hooked);
         }
         Class cls = NSClassFromString(@"__NSCFURLSessionTask") ?: [NSURLSessionTask class];
         Method m = class_getInstanceMethod(cls, @selector(resume));
