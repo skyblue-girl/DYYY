@@ -123,6 +123,34 @@ static void DYYYTaskResumeHook(id self, SEL _cmd) {
             free(classes);
             NSLog(@"[DYYY] 免已读 IM 方法拦截 %d 处", hooked);
         }
+        // HJJ 证据：拦 NSURLSessionWebSocketTask 长连接，已读回执走这里
+        Class wsCls = NSClassFromString(@"__NSCFURLSessionWebSocketTask") ?: [NSURLSessionWebSocketTask class];
+        Method wm = class_getInstanceMethod(wsCls, @selector(sendMessage:completionHandler:));
+        if (wm) {
+            IMP worig = method_getImplementation(wm);
+            method_setImplementation(wm, imp_implementationWithBlock(
+                ^(id self, id message, void (^handler)(NSError *)) {
+                    if (DYYYStealthOn(@"DYYYStealthReadReceipt")) {
+                        @try {
+                            NSString *text = nil;
+                            if ([message respondsToSelector:@selector(string)]) text = [message string];
+                            if (!text && [message respondsToSelector:@selector(data)]) {
+                                NSData *d = [message data];
+                                if (d.length && d.length < 65536)
+                                    text = [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+                            }
+                            NSString *low = text.lowercaseString;
+                            if (low && ([low containsString:@"read"] || [low containsString:@"ack"] ||
+                                        [low containsString:@"seen"])) {
+                                DYYYStealthCount(@"readReceiptWS");
+                                if (handler) handler(nil);
+                                return;
+                            }
+                        } @catch (__unused NSException *e) {}
+                    }
+                    ((void (*)(id, SEL, id, id))worig)(self, @selector(sendMessage:completionHandler:), message, handler);
+                }));
+        }
         Class cls = NSClassFromString(@"__NSCFURLSessionTask") ?: [NSURLSessionTask class];
         Method m = class_getInstanceMethod(cls, @selector(resume));
         if (m) gOrigResume = method_setImplementation(m, (IMP)DYYYTaskResumeHook);
