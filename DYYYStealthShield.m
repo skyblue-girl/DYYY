@@ -74,6 +74,32 @@ static BOOL DYYYMethodTypesSafe(Method m) {
     }
     return YES;
 }
+
+// 按方法实际参数个数生成拦截 IMP，避免 trampoline 把垃圾寄存器当对象 retain 崩溃
+static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, NSString *counterKey) {
+    switch (method_getNumberOfArguments(m)) {
+        case 2:
+            return imp_implementationWithBlock(^id(id self) {
+                if (DYYYStealthOn(switchKey)) { DYYYStealthCount(counterKey); return nil; }
+                return ((id (*)(id, SEL))orig)(self, selObj);
+            });
+        case 3:
+            return imp_implementationWithBlock(^id(id self, id a1) {
+                if (DYYYStealthOn(switchKey)) { DYYYStealthCount(counterKey); return nil; }
+                return ((id (*)(id, SEL, id))orig)(self, selObj, a1);
+            });
+        case 4:
+            return imp_implementationWithBlock(^id(id self, id a1, id a2) {
+                if (DYYYStealthOn(switchKey)) { DYYYStealthCount(counterKey); return nil; }
+                return ((id (*)(id, SEL, id, id))orig)(self, selObj, a1, a2);
+            });
+        default:
+            return imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
+                if (DYYYStealthOn(switchKey)) { DYYYStealthCount(counterKey); return nil; }
+                return ((id (*)(id, SEL, id, id, id))orig)(self, selObj, a1, a2, a3);
+            });
+    }
+}
 @implementation DYYYStealthShield
 + (void)install {
     static dispatch_once_t once;
@@ -97,13 +123,8 @@ static BOOL DYYYMethodTypesSafe(Method m) {
                         unsigned int argc = method_getNumberOfArguments(methods[i]);
                         if (argc > 5) continue; // 参数过多的方法不拦，避免转发出错
                         if (!DYYYMethodTypesSafe(methods[i])) continue;
-                        IMP hook = imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
-                            if (DYYYStealthOn(@"DYYYStealthProfileVisit")) {
-                                DYYYStealthCount(@"profileVisit");
-                                return nil;
-                            }
-                            return ((id (*)(id, SEL, id, id, id))orig)(self, selObj, a1, a2, a3);
-                        });
+                        IMP hook = DYYYMakeHookIMP(methods[i], orig, selObj,
+                                                   @"DYYYStealthProfileVisit", @"profileVisit");
                         method_setImplementation(methods[i], hook);
                     }
                 }
@@ -138,14 +159,8 @@ static BOOL DYYYMethodTypesSafe(Method m) {
                         IMP orig = method_getImplementation(methods[j]);
                         SEL selObj = method_getName(methods[j]);
                         method_setImplementation(methods[j],
-                            imp_implementationWithBlock(^id(id self, id a1, id a2, id a3) {
-                                if (DYYYStealthOn(@"DYYYStealthReadReceipt") ||
-                        DYYYStealthOn(@"DYYYStealthProfileVisit")) {
-                                    DYYYStealthCount(@"readReceipt");
-                                    return nil;
-                                }
-                                return ((id (*)(id, SEL, id, id, id))orig)(self, selObj, a1, a2, a3);
-                            }));
+                            DYYYMakeHookIMP(methods[j], orig, selObj,
+                                            @"DYYYStealthReadReceipt", @"readReceipt"));
                         hooked++;
                     }
                     free(methods);
