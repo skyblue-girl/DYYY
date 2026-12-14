@@ -130,6 +130,46 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
             }
         }
 
+
+        // DYins 证据：reportUserDetailVisitIfNeeded: 主页访问上报确切方法；
+        // recordHistory:note: 浏览记录确切方法
+        {
+            SEL selVisit = @selector(reportUserDetailVisitIfNeeded:);
+            SEL selHist = @selector(recordHistory:note:);
+            int count = objc_getClassList(NULL, 0);
+            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
+            objc_getClassList(classes, count);
+            for (int i = 0; i < count; i++) {
+                unsigned int mc = 0;
+                Method *list = class_copyMethodList(classes[i], &mc);
+                for (unsigned int j = 0; j < mc; j++) {
+                    SEL sel = method_getName(list[j]);
+                    if (sel == selVisit) {
+                        IMP orig = method_getImplementation(list[j]);
+                        method_setImplementation(list[j], imp_implementationWithBlock(
+                            ^(id self, id arg) {
+                                if (DYYYStealthOn(@"DYYYStealthProfileVisit")) {
+                                    DYYYStealthCount(@"profileVisit");
+                                    return;
+                                }
+                                ((void (*)(id, SEL, id))orig)(self, selVisit, arg);
+                            }));
+                    } else if (sel == selHist) {
+                        IMP orig = method_getImplementation(list[j]);
+                        method_setImplementation(list[j], imp_implementationWithBlock(
+                            ^(id self, id a1, id a2) {
+                                if (DYYYStealthOn(@"DYYYStealthBrowseHistory")) {
+                                    DYYYStealthCount(@"browseHistory");
+                                    return;
+                                }
+                                ((void (*)(id, SEL, id, id))orig)(self, selHist, a1, a2);
+                            }));
+                    }
+                }
+                free(list);
+            }
+            free(classes);
+        }
         // Yuki 证据：确切宿主方法 markConversationAsRead:...sendToServer:，
         // 免已读时把 sendToServer 改 NO，本地消红点、服务器不知道
         {
