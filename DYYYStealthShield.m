@@ -2,6 +2,10 @@
 #import <objc/runtime.h>
 
 static NSMutableDictionary *gCounters;
+static NSMutableSet *gStealthHooked; // 已 hook 的 Class|sel，防重扫重复包装
+@interface DYYYStealthShield ()
++ (void)scanAndHook;
+@end
 static IMP gOrigResume;
 static BOOL DYYYStealthOn(NSString *key) {
     // 缓存开关状态，避免高频拦截里反复读 defaults 烧 CPU
@@ -105,6 +109,14 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         gCounters = [NSMutableDictionary dictionary];
+        gStealthHooked = [NSMutableSet set];
+    });
+    [self scanAndHook];
+}
+// 确切宿主类可能是懒加载的，启动 1 秒扫一次会漏；可重复调用，gStealthHooked 去重
++ (void)scanAndHook {
+    if (!gStealthHooked) return;
+    @synchronized ([DYYYStealthShield class]) {
         // DY778 二进制证据：宿主 AWEProfileRecordHelper 负责主页访客记录上报，拦其上报类方法
         Class helper = NSClassFromString(@"AWEProfileRecordHelper");
         if (helper) {
@@ -121,6 +133,9 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                         unsigned int argc = method_getNumberOfArguments(methods[i]);
                         if (argc > 5) continue; // 参数过多的方法不拦，避免转发出错
                         if (!DYYYMethodTypesSafe(methods[i])) continue;
+                        NSString *hk = [NSString stringWithFormat:@"%d|%@", pass, sel];
+                        if ([gStealthHooked containsObject:hk]) continue;
+                        [gStealthHooked addObject:hk];
                         IMP hook = DYYYMakeHookIMP(methods[i], orig, selObj,
                                                    @"DYYYStealthProfileVisit", @"profileVisit");
                         method_setImplementation(methods[i], hook);
@@ -145,6 +160,9 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                 for (unsigned int j = 0; j < mc; j++) {
                     SEL sel = method_getName(list[j]);
                     if (sel == selVisit) {
+                        NSString *hk = [NSString stringWithFormat:@"%@|reportUserDetailVisitIfNeeded:", NSStringFromClass(classes[i])];
+                        if ([gStealthHooked containsObject:hk]) continue;
+                        [gStealthHooked addObject:hk];
                         IMP orig = method_getImplementation(list[j]);
                         method_setImplementation(list[j], imp_implementationWithBlock(
                             ^(id self, id arg) {
@@ -155,10 +173,13 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                                 ((void (*)(id, SEL, id))orig)(self, selVisit, arg);
                             }));
                     } else if (sel == selHist) {
+                        NSString *hk = [NSString stringWithFormat:@"%@|recordHistory:note:", NSStringFromClass(classes[i])];
+                        if ([gStealthHooked containsObject:hk]) continue;
+                        [gStealthHooked addObject:hk];
                         IMP orig = method_getImplementation(list[j]);
                         method_setImplementation(list[j], imp_implementationWithBlock(
                             ^(id self, id a1, id a2) {
-                                if (DYYYStealthOn(@"DYYYStealthBrowseHistory")) {
+                                if (DYYYStealthOn(@"DYYYStealthViewHistory")) {
                                     DYYYStealthCount(@"browseHistory");
                                     return;
                                 }
@@ -187,6 +208,9 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                     if (method_getName(list[j]) == selMark) { m = list[j]; break; }
                 free(list);
                 if (!m) continue;
+                NSString *hk = [NSString stringWithFormat:@"%@|markConversationAsRead", NSStringFromClass(classes[i])];
+                if ([gStealthHooked containsObject:hk]) continue;
+                [gStealthHooked addObject:hk];
                 IMP orig = method_getImplementation(m);
                 method_setImplementation(m, imp_implementationWithBlock(
                     ^(id self, id conv, long long idx, long long badge, id infos, BOOL send, id completion) {
@@ -209,6 +233,9 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                     Method *list = class_copyMethodList(classes2[i], &mc);
                     for (unsigned int j = 0; j < mc; j++) {
                         if (method_getName(list[j]) != sel) continue;
+                        NSString *hk = [NSString stringWithFormat:@"%@|%@", NSStringFromClass(classes2[i]), NSStringFromSelector(sel)];
+                        if ([gStealthHooked containsObject:hk]) continue;
+                        [gStealthHooked addObject:hk];
                         IMP orig = method_getImplementation(list[j]);
                         method_setImplementation(list[j], imp_implementationWithBlock(
                             ^(id self, BOOL flag) {
@@ -221,6 +248,9 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
             }
             free(classes2);
         }
+    }
+    static dispatch_once_t wsOnce;
+    dispatch_once(&wsOnce, ^{
         // HJJ 证据：拦 NSURLSessionWebSocketTask 长连接，已读回执走这里
         Class wsCls = NSClassFromString(@"__NSCFURLSessionWebSocketTask") ?: [NSURLSessionWebSocketTask class];
         Method wm = class_getInstanceMethod(wsCls, @selector(sendMessage:completionHandler:));
@@ -261,6 +291,20 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
 }
 + (NSDictionary *)counters { return [gCounters copy] ?: @{}; }
 @end
+static void DYYYStealthLoadImage(const struct mach_header *mh) {
+    static volatile int pending = 0;
+    if (!__sync_bool_compare_and_swap(&pending, 0, 1)) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        pending = 0;
+        [DYYYStealthShield scanAndHook];
+    });
+}
 __attribute__((constructor)) static void DYYYStealthInit(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [DYYYStealthShield install]; });
+    for (NSNumber *t in @[@4, @10, @25, @60]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ [DYYYStealthShield scanAndHook]; });
+    }
+    objc_addLoadImageFunc(DYYYStealthLoadImage);
 }
