@@ -178,16 +178,15 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
             Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
             objc_getClassList(classes, count);
             for (int i = 0; i < count; i++) {
-                Method m = class_getInstanceMethod(classes[i], selMark);
-                if (!m) continue;
-                // 只处理本类定义的方法，避免重复 hook 父类
+                // 只查本类方法表，不调 class_getInstanceMethod，避免触发
+                // WebView 等类的 +initialize 导致闪退
                 unsigned int mc = 0;
                 Method *list = class_copyMethodList(classes[i], &mc);
-                BOOL own = NO;
+                Method m = NULL;
                 for (unsigned int j = 0; j < mc; j++)
-                    if (method_getName(list[j]) == selMark) { own = YES; break; }
+                    if (method_getName(list[j]) == selMark) { m = list[j]; break; }
                 free(list);
-                if (!own) continue;
+                if (!m) continue;
                 IMP orig = method_getImplementation(m);
                 method_setImplementation(m, imp_implementationWithBlock(
                     ^(id self, id conv, long long idx, long long badge, id infos, BOOL send, id completion) {
@@ -263,5 +262,5 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
 + (NSDictionary *)counters { return [gCounters copy] ?: @{}; }
 @end
 __attribute__((constructor)) static void DYYYStealthInit(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ [DYYYStealthShield install]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [DYYYStealthShield install]; });
 }
