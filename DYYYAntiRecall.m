@@ -98,8 +98,9 @@ static void DYYYMarkScan(UIView *v) {
         if (!lt.length) @try { id v = [l valueForKey:@"attributedText"];
             if ([v isKindOfClass:NSAttributedString.class]) lt = [v string];
             else if ([v isKindOfClass:NSString.class]) lt = v; } @catch (__unused NSException *e) {}
-        if (lt.length) @synchronized (gRecalledTexts) {
-            hit = [gRecalledTexts containsObject:lt];
+        if (lt.length > 2) @synchronized (gRecalledTexts) {
+            for (NSString *rt in gRecalledTexts)
+                if ([lt containsString:rt] || [rt containsString:lt]) { hit = YES; break; }
         }
         if (hit) {
             UIView *cell = l;
@@ -108,14 +109,14 @@ static void DYYYMarkScan(UIView *v) {
                 cell = cell.superview;
             UIView *parent = cell ?: l.superview;
             if (parent) {
-                BOOL exists = NO;
-                for (UIView *s in parent.subviews) if (s.tag == 0xD111) exists = YES;
-                if (!exists) {
+                for (UIView *s in [parent.subviews copy])
+                    if (s.tag == 0xD111) [s removeFromSuperview];
+                {
                     UILabel *mark = [[UILabel alloc] init];
                     mark.tag = 0xD111;
                     mark.text = @"（已撤回）";
                     mark.font = [UIFont systemFontOfSize:11];
-                    mark.textColor = [UIColor grayColor];
+                    mark.textColor = [UIColor redColor];
                     [mark sizeToFit];
                     CGRect r = [l convertRect:l.bounds toView:parent];
                     CGRect f = mark.frame;
@@ -132,6 +133,45 @@ static void DYYYMarkScan(UIView *v) {
     }
     for (UIView *s in v.subviews) DYYYMarkScan(s);
 }
+
+static void DYYYMarkCell(UIView *cell) {
+    if (!gRecalledIDs.count) return;
+    BOOL hit = NO;
+    for (NSString *k in @[@"message",@"model",@"messageModel",@"viewModel",@"data",@"messageData"]) {
+        @try { id mdl = [cell valueForKey:k];
+            for (NSString *ik in @[@"messageID",@"clientMessageID",@"awe_messageID",@"msgID",@"messageId",@"serverMessageID"]) {
+                @try { id v = [mdl valueForKey:ik];
+                    if (v && [gRecalledIDs containsObject:[v description]]) hit = YES;
+                } @catch (__unused NSException *e) {}
+            }
+        } @catch (__unused NSException *e) {}
+    }
+    for (UIView *v in [cell.subviews copy])
+        if (v.tag == 0xD111) [v removeFromSuperview];
+    if (!hit) return;
+    // 判断自己/对方：头像在右侧是自己
+    BOOL own = NO;
+    NSMutableArray *stack = [NSMutableArray arrayWithArray:cell.subviews];
+    while (stack.count) {
+        UIView *v = stack.lastObject; [stack removeLastObject];
+        CGRect r = [v convertRect:v.bounds toView:cell];
+        if (CGRectGetWidth(r) > 30 && CGRectGetWidth(r) < 60 &&
+            CGRectGetHeight(r) > 30 && CGRectGetHeight(r) < 60 &&
+            CGRectGetMinX(r) > CGRectGetWidth(cell.bounds) - 80)
+            own = YES;
+        [stack addObjectsFromArray:v.subviews];
+    }
+    UILabel *mark = [[UILabel alloc] init];
+    mark.tag = 0xD111; mark.text = @"（已撤回）";
+    mark.font = [UIFont systemFontOfSize:11];
+    mark.textColor = [UIColor redColor];
+    [mark sizeToFit];
+    CGRect f = mark.frame;
+    f.origin.x = own ? CGRectGetWidth(cell.bounds) - 220 : 200;
+    f.origin.y = CGRectGetHeight(cell.bounds) / 2 - f.size.height / 2;
+    mark.frame = f;
+    [cell addSubview:mark];
+}
 @implementation DYYYAntiRecall
 + (void)install {
     static dispatch_once_t once;
@@ -144,10 +184,15 @@ static void DYYYMarkScan(UIView *v) {
             gRecalledTexts = saved ? [NSMutableSet setWithArray:saved] : [NSMutableSet set];
         }
         gHooked = [NSMutableSet set];
-        gRecalledIDs = [NSMutableSet set];
+        {
+            NSString *dir = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
+            NSArray *saved = [NSArray arrayWithContentsOfFile:
+                [dir stringByAppendingPathComponent:@"dyyy_recalled_ids.plist"]];
+            gRecalledIDs = saved ? [NSMutableSet setWithArray:saved] : [NSMutableSet set];
+        }
         // 照 Yuki checkDisplayingCells：定时扫显示中的 cell 补标记
         dispatch_async(dispatch_get_main_queue(), ^{
-            [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *tm) {
+            [NSTimer scheduledTimerWithTimeInterval:3600 repeats:NO block:^(NSTimer *tm) {
                 if (!DYYYAntiRecallEnabled() || !gRecalledTexts.count) return;
                 NSMutableArray *wins = [NSMutableArray arrayWithArray:[UIApplication sharedApplication].windows];
                 for (UIScene *sc in [UIApplication sharedApplication].connectedScenes)
@@ -172,47 +217,7 @@ static void DYYYMarkScan(UIView *v) {
         method_setImplementation(lm, imp_implementationWithBlock(^(UILabel *label, NSString *text) {
             if (DYYYAntiRecallEnabled()) {
                 if (text.length && ![text hasSuffix:@"（已撤回）"]) {
-                    BOOL hit = NO;
-                    @synchronized (gRecalledTexts) { hit = [gRecalledTexts containsObject:text]; }
-                    if (hit) {
-                        BOOL excluded = NO;
-                        UIView *sv = label.superview;
-                        for (int i = 0; i < 8 && sv; i++, sv = sv.superview) {
-                            NSString *cn = NSStringFromClass([sv class]);
-                            if ([cn containsString:@"NavigationBar"] || [cn containsString:@"TabBar"] ||
-                                [cn containsString:@"ConversationList"] || [cn containsString:@"Inbox"]) {
-                                excluded = YES; break;
-                            }
-                        }
-                        if (!excluded) {
-                            UILabel *host = label;
-                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
-                                           dispatch_get_main_queue(), ^{
-                                // 照 Yuki/DouyinHelper：提示标签加到 cell 上
-                                UIView *cell = host;
-                                while (cell && ![cell isKindOfClass:[UITableViewCell class]] &&
-                                       ![cell isKindOfClass:[UICollectionViewCell class]])
-                                    cell = cell.superview;
-                                UIView *parent = cell ?: host.superview;
-                                if (!parent) return;
-                                for (UIView *v in parent.subviews)
-                                    if (v.tag == 0xD111) [v removeFromSuperview];
-                                UILabel *mark = [[UILabel alloc] init];
-                                mark.tag = 0xD111;
-                                mark.text = @"（已撤回）";
-                                mark.font = [UIFont systemFontOfSize:11];
-                                mark.textColor = [UIColor grayColor];
-                                [mark sizeToFit];
-                                CGRect hostRect = [host convertRect:host.bounds toView:parent];
-                                CGRect f = mark.frame;
-                                f.origin.x = CGRectGetMaxX(hostRect) + 6;
-                                f.origin.y = CGRectGetMidY(hostRect) - f.size.height / 2;
-                                mark.frame = f;
-                                [parent addSubview:mark];
-                            });
-                        }
-                    }
-                    else objc_setAssociatedObject(label, kPrevText, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                    objc_setAssociatedObject(label, kPrevText, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
                 } else if (!text.length) {
                     // 撤回后内容被清成空：恢复该气泡上一次的原文
                     NSString *prev = objc_getAssociatedObject(label, kPrevText);
@@ -233,35 +238,6 @@ static void DYYYMarkScan(UIView *v) {
                     UIImage *prev = objc_getAssociatedObject(iv, kPrevImage);
                     if (prev) {
                         img = prev;
-                        // 表情/图片撤回恢复时，在气泡右边加标记
-                        UIImageView *host = iv;
-                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
-                                       dispatch_get_main_queue(), ^{
-                            UIView *cell = host;
-                            while (cell && ![cell isKindOfClass:[UITableViewCell class]] &&
-                                   ![cell isKindOfClass:[UICollectionViewCell class]])
-                                cell = cell.superview;
-                            if (!cell) return;
-                            if (CGRectGetWidth(cell.bounds) < 200) return;
-                            UIView *parent = cell;
-                            for (UIView *v in parent.subviews)
-                                if (v.tag == 0xD111) [v removeFromSuperview];
-                            UILabel *mark = [[UILabel alloc] init];
-                            mark.tag = 0xD111;
-                            mark.text = @"（已撤回）";
-                            mark.font = [UIFont systemFontOfSize:11];
-                            mark.textColor = [UIColor grayColor];
-                            [mark sizeToFit];
-                            CGRect r = [host convertRect:host.bounds toView:parent];
-                            CGRect f = mark.frame;
-                            BOOL own = CGRectGetMidX(r) > CGRectGetWidth(parent.bounds) / 2;
-                            f.origin.x = own ? CGRectGetMinX(r) - f.size.width - 6
-                                             : CGRectGetMaxX(r) + 6;
-                            if (f.origin.x < 2) f.origin.x = CGRectGetMaxX(r) + 6;
-                            f.origin.y = CGRectGetMidY(r) - f.size.height / 2;
-                            mark.frame = f;
-                            [parent addSubview:mark];
-                        });
                     }
                 }
             }
@@ -350,7 +326,11 @@ static void DYYYMarkScan(UIView *v) {
                                 }
                                 for(NSString *k in @[@"messageID",@"clientMessageID",@"awe_messageID",@"msgID",@"messageId",@"serverMessageID"]){
                                     @try{ id v=[o valueForKey:k];
-                                        if(v) @synchronized(gRecalledIDs){[gRecalledIDs addObject:[v description]];}
+                                        if(v) @synchronized(gRecalledIDs){
+                                            [gRecalledIDs addObject:[v description]];
+                                            NSString *dir=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+                                            [[gRecalledIDs allObjects] writeToFile:[dir stringByAppendingPathComponent:@"dyyy_recalled_ids.plist"] atomically:YES];
+                                        }
                                     }@catch(__unused NSException *e){}
                                 }
                                 if([o isKindOfClass:NSString.class] && [o length]>1)
@@ -475,14 +455,37 @@ static void DYYYMarkScan(UIView *v) {
                     IMP orig=method_getImplementation(m);
                     method_setImplementation(m,imp_implementationWithBlock(^(id self,id tv,id cell,id ip){
                         ((void(*)(id,SEL,id,id,id))orig)(self,sel,tv,cell,ip);
-                        if(DYYYAntiRecallEnabled())
-                            dispatch_async(dispatch_get_main_queue(), ^{
-                                DYYYMarkScan(cell);
-                            });
+                        if(DYYYAntiRecallEnabled()) DYYYMarkScan(cell);
                     }));
                 }
             }
             free(cl5);
+        }
+
+
+        {
+            static dispatch_once_t onceVD;
+            dispatch_once(&onceVD, ^{
+                Method m = class_getInstanceMethod([UIViewController class], @selector(viewDidAppear:));
+                IMP orig = method_getImplementation(m);
+                method_setImplementation(m, imp_implementationWithBlock(^(UIViewController *self, BOOL animated){
+                    ((void(*)(id,SEL,BOOL))orig)(self,@selector(viewDidAppear:),animated);
+                    NSString *vcn = NSStringFromClass([self class]);
+                    if (![vcn containsString:@"Message"] && ![vcn containsString:@"Chat"] &&
+                        ![vcn containsString:@"Conversation"]) return;
+                    if (!DYYYAntiRecallEnabled()) return;
+                    dispatch_async(dispatch_get_main_queue(), ^{
+                        NSMutableArray *stack=[NSMutableArray arrayWithObject:self.view];
+                        while(stack.count){
+                            UIView *v=stack.lastObject; [stack removeLastObject];
+                            if([v isKindOfClass:[UITableViewCell class]] ||
+                               [v isKindOfClass:[UICollectionViewCell class]])
+                                DYYYMarkScan(v);
+                            [stack addObjectsFromArray:v.subviews];
+                        }
+                    });
+                }));
+            });
         }
         if (hooked) NSLog(@"[DYYY] 防撤回扫描补 hook %d 处", hooked);
     }
