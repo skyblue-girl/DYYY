@@ -5,6 +5,10 @@
 
 static NSMutableDictionary *gOrig; // "Class|sel" -> NSValue(IMP)
 static NSMutableSet *gRecalledTexts;
+static NSMutableSet *gHooked; // 已 hook 的 Class|sel，防重扫重复包装
+@interface DYYYAntiRecall ()
++ (void)scanAndHook;
+@end
 static BOOL DYYYAntiRecallEnabled(void) {
     static BOOL cached = NO;
     static NSTimeInterval lastRefresh = 0;
@@ -85,18 +89,49 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
     dispatch_once(&once, ^{
         gOrig = [NSMutableDictionary dictionary];
         gRecalledTexts = [NSMutableSet set];
+        gHooked = [NSMutableSet set];
         // 被撤回消息在文字右边显示「（已撤回）」
         Method lm = class_getInstanceMethod([UILabel class], @selector(setText:));
         IMP lorig = method_getImplementation(lm);
+        static const void *kPrevText = &kPrevText;
         method_setImplementation(lm, imp_implementationWithBlock(^(UILabel *label, NSString *text) {
-            if (text.length && gRecalledTexts.count && DYYYAntiRecallEnabled() &&
-                ![text hasSuffix:@"（已撤回）"]) {
-                BOOL hit = NO;
-                @synchronized (gRecalledTexts) { hit = [gRecalledTexts containsObject:text]; }
-                if (hit) text = [text stringByAppendingString:@"（已撤回）"];
+            if (DYYYAntiRecallEnabled()) {
+                if (text.length && ![text hasSuffix:@"（已撤回）"]) {
+                    BOOL hit = NO;
+                    @synchronized (gRecalledTexts) { hit = [gRecalledTexts containsObject:text]; }
+                    if (hit) text = [text stringByAppendingString:@"（已撤回）"];
+                    else objc_setAssociatedObject(label, kPrevText, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
+                } else if (!text.length) {
+                    // 撤回后内容被清成空：恢复该气泡上一次的原文
+                    NSString *prev = objc_getAssociatedObject(label, kPrevText);
+                    if (prev.length && ![prev hasSuffix:@"（已撤回）"])
+                        text = [prev stringByAppendingString:@"（已撤回）"];
+                }
             }
             ((void (*)(id, SEL, id))lorig)(label, @selector(setText:), text);
         }));
+        // 表情/图片撤回后被清：恢复上一次图片
+        Method im = class_getInstanceMethod([UIImageView class], @selector(setImage:));
+        IMP iorig = method_getImplementation(im);
+        static const void *kPrevImage = &kPrevImage;
+        method_setImplementation(im, imp_implementationWithBlock(^(UIImageView *iv, UIImage *img) {
+            if (DYYYAntiRecallEnabled()) {
+                if (img) objc_setAssociatedObject(iv, kPrevImage, img, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+                else {
+                    UIImage *prev = objc_getAssociatedObject(iv, kPrevImage);
+                    if (prev) img = prev;
+                }
+            }
+            ((void (*)(id, SEL, id))iorig)(iv, @selector(setImage:), img);
+        }));
+    });
+    [self scanAndHook];
+}
+// 抖音 IM 类可能是进聊天页才懒加载的，启动 1 秒扫一次会漏。
+// scanAndHook 可重复调用：gHooked 去重，只补新出现的类。
++ (void)scanAndHook {
+    if (!gHooked) return;
+    @synchronized ([DYYYAntiRecall class]) {
         int count = objc_getClassList(NULL, 0);
         Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
         objc_getClassList(classes, count);
@@ -111,6 +146,9 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
             for (NSString *s in setters) {
                 SEL sel = NSSelectorFromString(s);
                 if (!DYYYOwnMethod(cls, sel)) continue;
+                NSString *hk = [NSString stringWithFormat:@"%@|%@", name, s];
+                if ([gHooked containsObject:hk]) continue;
+                [gHooked addObject:hk];
                 Method m = class_getInstanceMethod(cls, sel);
                 gOrig[[NSString stringWithFormat:@"%@|%@", name, s]] =
                     [NSValue valueWithPointer:method_setImplementation(m, (IMP)DYYYSetRecalledHook)];
@@ -119,11 +157,14 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
             for (NSString *s in getters) {
                 SEL sel = NSSelectorFromString(s);
                 if (!DYYYOwnMethod(cls, sel)) continue;
+                NSString *hk = [NSString stringWithFormat:@"%@|%@", name, s];
+                if ([gHooked containsObject:hk]) continue;
                 Method m = class_getInstanceMethod(cls, sel);
                 // 只拦 BOOL 返回的 getter
                 char ret[8] = {0};
                 method_getReturnType(m, ret, sizeof(ret));
                 if (ret[0] != 'B' && ret[0] != 'c') continue;
+                [gHooked addObject:hk];
                 gOrig[[NSString stringWithFormat:@"%@|%@", name, s]] =
                     [NSValue valueWithPointer:method_setImplementation(m, (IMP)DYYYGetRecalledHook)];
                 hooked++;
@@ -139,6 +180,9 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
             objc_getClassList(cl2,c2);
             for(int i=0;i<c2;i++){
                 if(!DYYYOwnMethod(cl2[i],sel)) continue;
+                NSString *hk=[NSString stringWithFormat:@"%@|handleRecallMessageNotification:",NSStringFromClass(cl2[i])];
+                if([gHooked containsObject:hk]) continue;
+                [gHooked addObject:hk];
                 Method m=class_getInstanceMethod(cl2[i],sel);
                 IMP orig=method_getImplementation(m);
                 method_setImplementation(m,imp_implementationWithBlock(^(id self,id note){
@@ -148,10 +192,62 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
             }
             free(cl2);
         }
-        NSLog(@"[DYYY] 防撤回已安装，hook %d 处", hooked);
-    });
+
+        // 模型层：消息内容被清成空时拦下，保留原文（cell 复用也不丢）
+        {
+            int c3=objc_getClassList(NULL,0);
+            Class *cl3=(__unsafe_unretained Class*)malloc(sizeof(Class)*c3);
+            objc_getClassList(cl3,c3);
+            for(int i=0;i<c3;i++){
+                NSString *name=NSStringFromClass(cl3[i]);
+                if(![name containsString:@"Message"]) continue;
+                if(![name hasPrefix:@"AWE"] && ![name hasPrefix:@"TIM"] &&
+                   ![name hasPrefix:@"IES"]) continue;
+                for(NSString *s in @[@"setText:",@"setContent:"]){
+                    SEL sel=NSSelectorFromString(s);
+                    if(!DYYYOwnMethod(cl3[i],sel)) continue;
+                    Method m=class_getInstanceMethod(cl3[i],sel);
+                    char at[16]={0}; method_getArgumentType(m,2,at,sizeof(at));
+                    if(at[0]!='@') continue;
+                    NSString *hk=[NSString stringWithFormat:@"%@|%@",name,s];
+                    if([gHooked containsObject:hk]) continue;
+                    [gHooked addObject:hk];
+                    IMP orig=method_getImplementation(m);
+                    method_setImplementation(m,imp_implementationWithBlock(^(id self,id v){
+                        if(DYYYAntiRecallEnabled() &&
+                           (!v || ([v isKindOfClass:NSString.class] && ![v length]))){
+                            id cur=nil;
+                            @try{cur=[self valueForKey:[s substringWithRange:NSMakeRange(3,s.length-4)].lowercaseString];}@catch(__unused NSException *e){}
+                            if([cur isKindOfClass:NSString.class] && [cur length]){
+                                @synchronized(gRecalledTexts){[gRecalledTexts addObject:cur];}
+                                return;
+                            }
+                        }
+                        ((void(*)(id,SEL,id))orig)(self,sel,v);
+                    }));
+                }
+            }
+            free(cl3);
+        }
+        if (hooked) NSLog(@"[DYYY] 防撤回扫描补 hook %d 处", hooked);
+    }
 }
 @end
+static void DYYYAntiRecallLoadImage(const struct mach_header *mh) {
+    // 新镜像加载（懒加载的 IM 框架等）后补扫，合并短时间内的多次回调
+    static volatile int pending = 0;
+    if (!__sync_bool_compare_and_swap(&pending, 0, 1)) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        pending = 0;
+        [DYYYAntiRecall scanAndHook];
+    });
+}
 __attribute__((constructor)) static void DYYYAntiRecallInit(void) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [DYYYAntiRecall install]; });
+    for (NSNumber *t in @[@4, @10, @25, @60]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{ [DYYYAntiRecall scanAndHook]; });
+    }
+    objc_addLoadImageFunc(DYYYAntiRecallLoadImage);
 }
