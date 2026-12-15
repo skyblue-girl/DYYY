@@ -7,6 +7,21 @@ static NSMutableSet *gStealthHooked; // 已 hook 的 Class|sel，防重扫重复
 + (void)scanAndHook;
 @end
 static IMP gOrigResume;
+static CFMutableSetRef gStealthSeenClasses; // perf: 已扫描过的 Class 指针，重扫只处理新增类
+static volatile BOOL gStealthInstalled = NO;
+static dispatch_queue_t DYYYStealthQueue(void) {
+    static dispatch_queue_t q;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      q = dispatch_queue_create("com.dyyy.stealth.scan", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));
+    });
+    return q;
+}
+static BOOL DYYYStealthAnyEnabled(void) {
+    NSUserDefaults *d = [NSUserDefaults standardUserDefaults];
+    return [d boolForKey:@"DYYYStealthProfileVisit"] || [d boolForKey:@"DYYYStealthViewHistory"] ||
+           [d boolForKey:@"DYYYStealthReadReceipt"];
+}
 static BOOL DYYYStealthOn(NSString *key) {
     // 缓存开关状态，避免高频拦截里反复读 defaults 烧 CPU
     static NSMutableDictionary *cache;
@@ -111,11 +126,15 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
         gCounters = [NSMutableDictionary dictionary];
         gStealthHooked = [NSMutableSet set];
     });
-    [self scanAndHook];
+    /* scan disabled: exact hooks only */
 }
 // 确切宿主类可能是懒加载的，启动 1 秒扫一次会漏；可重复调用，gStealthHooked 去重
 + (void)scanAndHook {
     if (!gStealthHooked) return;
+    static int lastCount = 0;
+    int nowCount = objc_getClassList(NULL, 0);
+    if (nowCount == lastCount) return;
+    lastCount = nowCount;
     @synchronized ([DYYYStealthShield class]) {
         // DY778 二进制证据：宿主 AWEProfileRecordHelper 负责主页访客记录上报，拦其上报类方法
         Class helper = NSClassFromString(@"AWEProfileRecordHelper");
@@ -146,15 +165,25 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
         }
 
 
-        // DYins 证据：reportUserDetailVisitIfNeeded: 主页访问上报确切方法；
-        // recordHistory:note: 浏览记录确切方法
+        // perf: 原来这里对「全部类」做 3 次 objc_getClassList + class_copyMethodList（会 realize 全部类），
+        // 现在合并成一遍，并且只处理上次扫描之后新出现的类。
+        // DYins 证据：reportUserDetailVisitIfNeeded: 主页访问上报确切方法；recordHistory:note: 浏览记录确切方法
+        // Yuki 证据：markConversationAsRead:...sendToServer: 免已读时把 sendToServer 改 NO
         {
             SEL selVisit = @selector(reportUserDetailVisitIfNeeded:);
             SEL selHist = @selector(recordHistory:note:);
-            int count = objc_getClassList(NULL, 0);
-            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
-            objc_getClassList(classes, count);
-            for (int i = 0; i < count; i++) {
+            SEL selMark = @selector(markConversationAsRead:tillPullIndex:tillBadgeCount:tillMuteReadBadgeCountInfos:sendToServer:completion:);
+            SEL selAll = @selector(markAllConversationsAsReadWithSendToServerFlag:);
+            SEL selStranger = @selector(markStrangerBoxConversationsAsReadWithSendToServerFlag:);
+            if (!gStealthSeenClasses) gStealthSeenClasses = CFSetCreateMutable(NULL, 0, NULL);
+            int total = objc_getClassList(NULL, 0);
+            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * total);
+            total = objc_getClassList(classes, total);
+            for (int i = 0; i < total; i++) {
+                const void *seenKey = (__bridge const void *)classes[i];
+                if (CFSetContainsValue(gStealthSeenClasses, seenKey)) continue;
+                CFSetAddValue(gStealthSeenClasses, seenKey);
+                // 只查本类方法表，不调 class_getInstanceMethod，避免触发 WebView 等类的 +initialize 导致闪退
                 unsigned int mc = 0;
                 Method *list = class_copyMethodList(classes[i], &mc);
                 for (unsigned int j = 0; j < mc; j++) {
@@ -185,68 +214,33 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
                                 }
                                 ((void (*)(id, SEL, id, id))orig)(self, selHist, a1, a2);
                             }));
-                    }
-                }
-                free(list);
-            }
-            free(classes);
-        }
-        // Yuki 证据：确切宿主方法 markConversationAsRead:...sendToServer:，
-        // 免已读时把 sendToServer 改 NO，本地消红点、服务器不知道
-        {
-            SEL selMark = @selector(markConversationAsRead:tillPullIndex:tillBadgeCount:tillMuteReadBadgeCountInfos:sendToServer:completion:);
-            int count = objc_getClassList(NULL, 0);
-            Class *classes = (__unsafe_unretained Class *)malloc(sizeof(Class) * count);
-            objc_getClassList(classes, count);
-            for (int i = 0; i < count; i++) {
-                // 只查本类方法表，不调 class_getInstanceMethod，避免触发
-                // WebView 等类的 +initialize 导致闪退
-                unsigned int mc = 0;
-                Method *list = class_copyMethodList(classes[i], &mc);
-                Method m = NULL;
-                for (unsigned int j = 0; j < mc; j++)
-                    if (method_getName(list[j]) == selMark) { m = list[j]; break; }
-                free(list);
-                if (!m) continue;
-                NSString *hk = [NSString stringWithFormat:@"%@|markConversationAsRead", NSStringFromClass(classes[i])];
-                if ([gStealthHooked containsObject:hk]) continue;
-                [gStealthHooked addObject:hk];
-                IMP orig = method_getImplementation(m);
-                method_setImplementation(m, imp_implementationWithBlock(
-                    ^(id self, id conv, long long idx, long long badge, id infos, BOOL send, id completion) {
-                        if (DYYYStealthOn(@"DYYYStealthReadReceipt")) send = NO;
-                        ((void (*)(id, SEL, id, long long, long long, id, BOOL, id))orig)(
-                            self, selMark, conv, idx, badge, infos, send, completion);
-                    }));
-            }
-            free(classes);
-            // markAllConversationsAsReadWithSendToServerFlag: 同理
-            SEL selAll = @selector(markAllConversationsAsReadWithSendToServerFlag:);
-            SEL selStranger = @selector(markStrangerBoxConversationsAsReadWithSendToServerFlag:);
-            int count2 = objc_getClassList(NULL, 0);
-            Class *classes2 = (__unsafe_unretained Class *)malloc(sizeof(Class) * count2);
-            objc_getClassList(classes2, count2);
-            for (int i = 0; i < count2; i++) {
-                for (int k = 0; k < 2; k++) {
-                    SEL sel = k == 0 ? selAll : selStranger;
-                    unsigned int mc = 0;
-                    Method *list = class_copyMethodList(classes2[i], &mc);
-                    for (unsigned int j = 0; j < mc; j++) {
-                        if (method_getName(list[j]) != sel) continue;
-                        NSString *hk = [NSString stringWithFormat:@"%@|%@", NSStringFromClass(classes2[i]), NSStringFromSelector(sel)];
+                    } else if (sel == selMark) {
+                        NSString *hk = [NSString stringWithFormat:@"%@|markConversationAsRead", NSStringFromClass(classes[i])];
                         if ([gStealthHooked containsObject:hk]) continue;
                         [gStealthHooked addObject:hk];
                         IMP orig = method_getImplementation(list[j]);
                         method_setImplementation(list[j], imp_implementationWithBlock(
+                            ^(id self, id conv, long long idx, long long badge, id infos, BOOL send, id completion) {
+                                if (DYYYStealthOn(@"DYYYStealthReadReceipt")) send = NO;
+                                ((void (*)(id, SEL, id, long long, long long, id, BOOL, id))orig)(
+                                    self, selMark, conv, idx, badge, infos, send, completion);
+                            }));
+                    } else if (sel == selAll || sel == selStranger) {
+                        NSString *hk = [NSString stringWithFormat:@"%@|%@", NSStringFromClass(classes[i]), NSStringFromSelector(sel)];
+                        if ([gStealthHooked containsObject:hk]) continue;
+                        [gStealthHooked addObject:hk];
+                        IMP orig = method_getImplementation(list[j]);
+                        SEL hookedSel = sel;
+                        method_setImplementation(list[j], imp_implementationWithBlock(
                             ^(id self, BOOL flag) {
                                 if (DYYYStealthOn(@"DYYYStealthReadReceipt")) flag = NO;
-                                ((void (*)(id, SEL, BOOL))orig)(self, sel, flag);
+                                ((void (*)(id, SEL, BOOL))orig)(self, hookedSel, flag);
                             }));
                     }
-                    free(list);
                 }
+                free(list);
             }
-            free(classes2);
+            free(classes);
         }
     }
     static dispatch_once_t wsOnce;
@@ -291,20 +285,33 @@ static IMP DYYYMakeHookIMP(Method m, IMP orig, SEL selObj, NSString *switchKey, 
 }
 + (NSDictionary *)counters { return [gCounters copy] ?: @{}; }
 @end
+// perf: 三个隐身开关都关时（默认）不扫描、不 hook（原来无论开关都在主线程全量扫类 + hook 所有 NSURLSessionTask.resume）。
+// 开关打开后（启动时或运行中）在后台低优先级队列里安装。
+static void DYYYStealthRequestInstall(void) {
+    if (gStealthInstalled || !DYYYStealthAnyEnabled()) return;
+    static volatile int pendingInstall = 0;
+    if (!__sync_bool_compare_and_swap(&pendingInstall, 0, 1)) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)), DYYYStealthQueue(), ^{
+        pendingInstall = 0;
+        if (gStealthInstalled || !DYYYStealthAnyEnabled()) return;
+        gStealthInstalled = YES;
+        [DYYYStealthShield install];
+        [DYYYStealthShield scanAndHook];
+    });
+}
 static void DYYYStealthLoadImage(const struct mach_header *mh) {
+    if (!gStealthInstalled) return;
     static volatile int pending = 0;
     if (!__sync_bool_compare_and_swap(&pending, 0, 1)) return;
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2 * NSEC_PER_SEC)),
+                   DYYYStealthQueue(), ^{
         pending = 0;
         [DYYYStealthShield scanAndHook];
     });
 }
 __attribute__((constructor)) static void DYYYStealthInit(void) {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [DYYYStealthShield install]; });
-    for (NSNumber *t in @[@4, @10, @25, @60]) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(t.doubleValue * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{ [DYYYStealthShield scanAndHook]; });
-    }
+    DYYYStealthRequestInstall();
+    [[NSNotificationCenter defaultCenter] addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil
+                                                  usingBlock:^(NSNotification *n) { DYYYStealthRequestInstall(); }];
     objc_addLoadImageFunc(DYYYStealthLoadImage);
 }
