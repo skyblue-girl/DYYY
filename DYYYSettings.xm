@@ -774,12 +774,9 @@ void showDYYYSettingsVC(UIViewController *rootVC, BOOL hasAgreed) {
           [securityItems addObject:item];
       }
 
-      // 【隐私防护】分类（防撤回移植自 DouyinHelper，隐身护盾移植自 HJJHelper/DY778）
+      // 【隐私防护】分类（隐身护盾移植自 HJJHelper/DY778）
       NSMutableArray<AWESettingItemModel *> *privacyItems = [NSMutableArray array];
       NSArray *privacySettings = @[
-          @{@"identifier" : @"DYYYAntiRecallEnabled", @"title" : @"防撤回",
-            @"subTitle" : @"拦截消息撤回，保留原文显示", @"detail" : @"", @"cellType" : @6,
-            @"imageName" : @"ic_eyeslash_outlined_16"},
           @{@"identifier" : @"DYYYStealthProfileVisit", @"title" : @"主页隐身访问",
             @"subTitle" : @"阻断主页访客记录上报", @"detail" : @"", @"cellType" : @6,
             @"imageName" : @"ic_eyeslash_outlined_16"},

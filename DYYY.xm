@@ -922,121 +922,19 @@ static BOOL DYYYShouldHandleSpeedFeatures(void) {
 %end
 
 %hook AWEPlayInteractionUserAvatarElement
+// 关注二次确认统一由 DYYYFollowConfirm.m 单层处理，这里直接放行，
+// 避免链式命中叠多层弹窗、原方法重复执行导致关注气泡不消失。
 - (void)onFollowViewClicked:(UITapGestureRecognizer *)gesture {
-    if (DYYYGetBool(@"DYYYFollowTips")) {
-        // 获取用户信息
-        AWEUserModel *author = nil;
-        NSString *nickname = @"";
-        NSString *signature = @"";
-        NSString *avatarURL = @"";
-
-        if ([self respondsToSelector:@selector(model)]) {
-            id model = [self model];
-            if ([model isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) {
-                author = [model valueForKey:@"author"];
-            }
-        }
-
-        if (author) {
-            // 获取昵称
-            if ([author respondsToSelector:@selector(nickname)]) {
-                nickname = [author valueForKey:@"nickname"] ?: @"";
-            }
-
-            // 获取签名
-            if ([author respondsToSelector:@selector(signature)]) {
-                signature = [author valueForKey:@"signature"] ?: @"";
-            }
-
-            // 获取头像URL
-            if ([author respondsToSelector:@selector(avatarThumb)]) {
-                AWEURLModel *avatarThumb = [author valueForKey:@"avatarThumb"];
-                if (avatarThumb && avatarThumb.originURLList.count > 0) {
-                    avatarURL = avatarThumb.originURLList.firstObject;
-                }
-            }
-        }
-
-        NSMutableString *messageContent = [NSMutableString string];
-        if (signature.length > 0) {
-            [messageContent appendFormat:@"%@", signature];
-        }
-
-        NSString *title = nickname.length > 0 ? nickname : @"关注确认";
-
-        [DYYYBottomAlertView showAlertWithTitle:title
-                                        message:messageContent
-                                      avatarURL:avatarURL
-                               cancelButtonText:@"取消"
-                              confirmButtonText:@"关注"
-                                   cancelAction:nil
-                                    closeAction:nil
-                                  confirmAction:^{
-                                    %orig(gesture);
-                                  }];
-    } else {
-        %orig;
-    }
+    %orig(gesture);
 }
 
 %end
 
 %hook AWEPlayInteractionUserAvatarFollowController
+// 关注二次确认统一由 DYYYFollowConfirm.m 单层处理，这里直接放行，
+// 避免链式命中叠多层弹窗、原方法重复执行导致关注气泡不消失。
 - (void)onFollowViewClicked:(UITapGestureRecognizer *)gesture {
-    if (DYYYGetBool(@"DYYYFollowTips")) {
-        // 获取用户信息
-        AWEUserModel *author = nil;
-        NSString *nickname = @"";
-        NSString *signature = @"";
-        NSString *avatarURL = @"";
-
-        if ([self respondsToSelector:@selector(model)]) {
-            id model = [self model];
-            if ([model isKindOfClass:NSClassFromString(@"AWEAwemeModel")]) {
-                author = [model valueForKey:@"author"];
-            }
-        }
-
-        if (author) {
-            // 获取昵称
-            if ([author respondsToSelector:@selector(nickname)]) {
-                nickname = [author valueForKey:@"nickname"] ?: @"";
-            }
-
-            // 获取签名
-            if ([author respondsToSelector:@selector(signature)]) {
-                signature = [author valueForKey:@"signature"] ?: @"";
-            }
-
-            // 获取头像URL
-            if ([author respondsToSelector:@selector(avatarThumb)]) {
-                AWEURLModel *avatarThumb = [author valueForKey:@"avatarThumb"];
-                if (avatarThumb && avatarThumb.originURLList.count > 0) {
-                    avatarURL = avatarThumb.originURLList.firstObject;
-                }
-            }
-        }
-
-        NSMutableString *messageContent = [NSMutableString string];
-        if (signature.length > 0) {
-            [messageContent appendFormat:@"%@", signature];
-        }
-
-        NSString *title = nickname.length > 0 ? nickname : @"关注确认";
-
-        [DYYYBottomAlertView showAlertWithTitle:title
-                                        message:messageContent
-                                      avatarURL:avatarURL
-                               cancelButtonText:@"取消"
-                              confirmButtonText:@"关注"
-                                   cancelAction:nil
-                                    closeAction:nil
-                                  confirmAction:^{
-                                    %orig(gesture);
-                                  }];
-    } else {
-        %orig;
-    }
+    %orig(gesture);
 }
 
 %end
@@ -7450,11 +7348,19 @@ static Class tabBarButtonClass = nil;
     BOOL enableBlur = DYYYGetBool(@"DYYYEnableCommentBlur");
     BOOL enableFS = DYYYGetBool(@"DYYYEnableFullScreen");
 
+    // perf: 两个开关都关时下面全部逻辑都不会生效，直接放行，
+    // 避免对 App 内每一次 setFrame 都做 responder 链遍历 + 4 次 NSClassFromString。
+    if (!enableBlur && !enableFS) {
+        %orig(frame);
+        return;
+    }
+
     UIViewController *vc = [DYYYUtils firstAvailableViewControllerFromView:self];
-    Class DetailVCClass = NSClassFromString(@"AWEMixVideoPanelDetailTableViewController");
-    Class PlayVCClass1 = NSClassFromString(@"AWEAwemePlayVideoViewController");
-    Class PlayVCClass2 = NSClassFromString(@"AWEDPlayerFeedPlayerViewController");
-    Class PlayVCClass3 = NSClassFromString(@"AWEDPlayerViewController_Merge");
+    static Class DetailVCClass = nil, PlayVCClass1 = nil, PlayVCClass2 = nil, PlayVCClass3 = nil;
+    if (!DetailVCClass) DetailVCClass = NSClassFromString(@"AWEMixVideoPanelDetailTableViewController");
+    if (!PlayVCClass1) PlayVCClass1 = NSClassFromString(@"AWEAwemePlayVideoViewController");
+    if (!PlayVCClass2) PlayVCClass2 = NSClassFromString(@"AWEDPlayerFeedPlayerViewController");
+    if (!PlayVCClass3) PlayVCClass3 = NSClassFromString(@"AWEDPlayerViewController_Merge");
 
     BOOL isDetailVC = (DetailVCClass && [vc isKindOfClass:DetailVCClass]);
     BOOL isPlayVC = ((PlayVCClass1 && [vc isKindOfClass:PlayVCClass1]) ||
