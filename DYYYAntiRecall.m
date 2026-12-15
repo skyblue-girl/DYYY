@@ -130,10 +130,28 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
             }
         }
         free(classes);
+
+        // Yuki/DouyinHelper 同款：拦撤回通知处理，群聊撤回走通知刷新界面
+        {
+            SEL sel=@selector(handleRecallMessageNotification:);
+            int c2=objc_getClassList(NULL,0);
+            Class *cl2=(__unsafe_unretained Class*)malloc(sizeof(Class)*c2);
+            objc_getClassList(cl2,c2);
+            for(int i=0;i<c2;i++){
+                if(!DYYYOwnMethod(cl2[i],sel)) continue;
+                Method m=class_getInstanceMethod(cl2[i],sel);
+                IMP orig=method_getImplementation(m);
+                method_setImplementation(m,imp_implementationWithBlock(^(id self,id note){
+                    if(DYYYAntiRecallEnabled()) return;
+                    ((void(*)(id,SEL,id))orig)(self,sel,note);
+                }));
+            }
+            free(cl2);
+        }
         NSLog(@"[DYYY] 防撤回已安装，hook %d 处", hooked);
     });
 }
 @end
 __attribute__((constructor)) static void DYYYAntiRecallInit(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{ [DYYYAntiRecall install]; });
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ [DYYYAntiRecall install]; });
 }
