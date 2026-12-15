@@ -84,6 +84,51 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
     free(methods);
     return own;
 }
+
+static void DYYYMarkScan(UIView *v) {
+    BOOL isLabel = [v respondsToSelector:@selector(text)] ||
+        [v respondsToSelector:@selector(attributedText)];
+    if (isLabel && v.tag != 0xD111) {
+        UILabel *l = (UILabel *)v;
+        BOOL hit = NO;
+        NSString *lt = nil;
+        @try { id v = [l valueForKey:@"text"];
+            if ([v isKindOfClass:NSString.class]) lt = v; } @catch (__unused NSException *e) {}
+        if (!lt.length) @try { id v = [l valueForKey:@"attributedText"];
+            if ([v isKindOfClass:NSAttributedString.class]) lt = [v string];
+            else if ([v isKindOfClass:NSString.class]) lt = v; } @catch (__unused NSException *e) {}
+        if (lt.length) @synchronized (gRecalledTexts) {
+            for (NSString *rt in gRecalledTexts)
+                if ([lt containsString:rt] || [rt containsString:lt]) { hit = YES; break; }
+        }
+        if (hit) {
+            UIView *cell = l;
+            while (cell && ![cell isKindOfClass:[UITableViewCell class]] &&
+                   ![cell isKindOfClass:[UICollectionViewCell class]])
+                cell = cell.superview;
+            UIView *parent = cell ?: l.superview;
+            if (parent) {
+                BOOL exists = NO;
+                for (UIView *s in parent.subviews) if (s.tag == 0xD111) exists = YES;
+                if (!exists) {
+                    UILabel *mark = [[UILabel alloc] init];
+                    mark.tag = 0xD111;
+                    mark.text = @"已撤回";
+                    mark.font = [UIFont systemFontOfSize:11];
+                    mark.textColor = [UIColor grayColor];
+                    [mark sizeToFit];
+                    CGRect r = [l convertRect:l.bounds toView:parent];
+                    CGRect f = mark.frame;
+                    f.origin.x = CGRectGetMaxX(r) + 6;
+                    f.origin.y = CGRectGetMidY(r) - f.size.height / 2;
+                    mark.frame = f;
+                    [parent addSubview:mark];
+                }
+            }
+        }
+    }
+    for (UIView *s in v.subviews) DYYYMarkScan(s);
+}
 @implementation DYYYAntiRecall
 + (void)install {
     static dispatch_once_t once;
@@ -91,6 +136,17 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
         gOrig = [NSMutableDictionary dictionary];
         gRecalledTexts = [NSMutableSet set];
         gHooked = [NSMutableSet set];
+        // 照 Yuki checkDisplayingCells：定时扫显示中的 cell 补标记
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [NSTimer scheduledTimerWithTimeInterval:1.0 repeats:YES block:^(NSTimer *tm) {
+                if (!DYYYAntiRecallEnabled() || !gRecalledTexts.count) return;
+                NSMutableArray *wins = [NSMutableArray arrayWithArray:[UIApplication sharedApplication].windows];
+                for (UIScene *sc in [UIApplication sharedApplication].connectedScenes)
+                    if ([sc isKindOfClass:[UIWindowScene class]])
+                        [wins addObjectsFromArray:[(UIWindowScene *)sc windows]];
+                for (UIWindow *w in wins) DYYYMarkScan(w);
+            }];
+        });
         // 被撤回消息在文字右边显示「（已撤回）」
         Method lm = class_getInstanceMethod([UILabel class], @selector(setText:));
         IMP lorig = method_getImplementation(lm);
@@ -100,14 +156,48 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
                 if (text.length && ![text hasSuffix:@"（已撤回）"]) {
                     BOOL hit = NO;
                     @synchronized (gRecalledTexts) { hit = [gRecalledTexts containsObject:text]; }
-                    if (hit) text = [text stringByAppendingString:@"（已撤回）"];
+                    if (hit) {
+                        BOOL excluded = NO;
+                        UIView *sv = label.superview;
+                        for (int i = 0; i < 8 && sv; i++, sv = sv.superview) {
+                            NSString *cn = NSStringFromClass([sv class]);
+                            if ([cn containsString:@"NavigationBar"] || [cn containsString:@"TabBar"] ||
+                                [cn containsString:@"ConversationList"] || [cn containsString:@"Inbox"]) {
+                                excluded = YES; break;
+                            }
+                        }
+                        if (!excluded) {
+                            UILabel *host = label;
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)),
+                                           dispatch_get_main_queue(), ^{
+                                // 照 Yuki/DouyinHelper：提示标签加到 cell 上
+                                UIView *cell = host;
+                                while (cell && ![cell isKindOfClass:[UITableViewCell class]] &&
+                                       ![cell isKindOfClass:[UICollectionViewCell class]])
+                                    cell = cell.superview;
+                                UIView *parent = cell ?: host.superview;
+                                if (!parent) return;
+                                for (UIView *v in parent.subviews)
+                                    if (v.tag == 0xD111) [v removeFromSuperview];
+                                UILabel *mark = [[UILabel alloc] init];
+                                mark.tag = 0xD111;
+                                mark.text = @"已撤回";
+                                mark.font = [UIFont systemFontOfSize:11];
+                                mark.textColor = [UIColor grayColor];
+                                [mark sizeToFit];
+                                CGRect hostRect = [host convertRect:host.bounds toView:parent];
+                                CGRect f = mark.frame;
+                                f.origin.x = CGRectGetMaxX(hostRect) + 6;
+                                f.origin.y = CGRectGetMidY(hostRect) - f.size.height / 2;
+                                mark.frame = f;
+                                [parent addSubview:mark];
+                            });
+                        }
+                    }
                     else objc_setAssociatedObject(label, kPrevText, text, OBJC_ASSOCIATION_COPY_NONATOMIC);
                 } else if (!text.length) {
                     // 撤回后内容被清成空：恢复该气泡上一次的原文
                     NSString *prev = objc_getAssociatedObject(label, kPrevText);
-                    if (!prev.length) {
-                        @synchronized (gRecalledTexts) { prev = [gRecalledTexts anyObject]; }
-                    }
                     if (prev.length && ![prev hasSuffix:@"（已撤回）"])
                         text = [prev stringByAppendingString:@"（已撤回）"];
                 }
@@ -190,7 +280,32 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
                 Method m=class_getInstanceMethod(cl2[i],sel);
                 IMP orig=method_getImplementation(m);
                 method_setImplementation(m,imp_implementationWithBlock(^(id self,id note){
-                    if(DYYYAntiRecallEnabled()) return;
+                    if(DYYYAntiRecallEnabled()){
+                        // 从撤回通知里抓原文登记，供标记扫描匹配
+                        @try{
+                            NSMutableArray *objs=[NSMutableArray arrayWithObject:note ?: @""];
+                            if([note isKindOfClass:[NSNotification class]]){
+                                if([note object]) [objs addObject:[note object]];
+                                if([note userInfo]) [objs addObjectsFromArray:[[note userInfo] allValues]];
+                            }
+                            for(id o in objs){
+                                for(NSString *k in @[@"text",@"content",@"messageText",@"displayText"]){
+                                    @try{ id v=[o valueForKey:k];
+                                        if([v isKindOfClass:NSString.class] && [v length])
+                                            @synchronized(gRecalledTexts){[gRecalledTexts addObject:v];}
+                                    }@catch(__unused NSException *e){}
+                                }
+                                if([o isKindOfClass:NSString.class] && [o length]>1)
+                                    @synchronized(gRecalledTexts){[gRecalledTexts addObject:o];}
+                            }
+                            // 兜底：缓存里所有原文都登记（撤回通知已确认发生）
+                            @synchronized(gTextByID){
+                                for(NSString *v in [gTextByID allValues])
+                                    @synchronized(gRecalledTexts){[gRecalledTexts addObject:v];}
+                            }
+                        }@catch(__unused NSException *e){}
+                        return;
+                    }
                     ((void(*)(id,SEL,id))orig)(self,sel,note);
                 }));
             }
@@ -236,7 +351,11 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
 
         // 按消息 ID 缓存原文：模型对象被换新、内容为空时恢复
         {
-            if(!gTextByID) gTextByID=[NSMutableDictionary dictionary];
+            if(!gTextByID){
+                NSString *dir=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+                gTextByID=[NSMutableDictionary dictionaryWithContentsOfFile:
+                    [dir stringByAppendingPathComponent:@"dyyy_antirecall_texts.plist"]] ?: [NSMutableDictionary dictionary];
+            }
             int c4=objc_getClassList(NULL,0);
             Class *cl4=(__unsafe_unretained Class*)malloc(sizeof(Class)*c4);
             objc_getClassList(cl4,c4);
@@ -265,7 +384,13 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
                         }
                         if(!mid) return v;
                         if([v isKindOfClass:NSString.class] && [v length]){
-                            @synchronized(gTextByID){ gTextByID[mid]=v; }
+                            @synchronized(gTextByID){
+                                if(![gTextByID[mid] isEqual:v]){
+                                    gTextByID[mid]=v;
+                                    NSString *dir=NSSearchPathForDirectoriesInDomains(NSDocumentDirectory,NSUserDomainMask,YES).firstObject;
+                                    [gTextByID writeToFile:[dir stringByAppendingPathComponent:@"dyyy_antirecall_texts.plist"] atomically:YES];
+                                }
+                            }
                             return v;
                         }
                         NSString *cached=nil;
@@ -276,6 +401,33 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
                 }
             }
             free(cl4);
+        }
+
+        // 照 Yuki/DouyinHelper：willDisplayCell 时给 cell 加撤回标记
+        {
+            int c5=objc_getClassList(NULL,0);
+            Class *cl5=(__unsafe_unretained Class*)malloc(sizeof(Class)*c5);
+            objc_getClassList(cl5,c5);
+            for(int i=0;i<c5;i++){
+                NSString *name=NSStringFromClass(cl5[i]);
+                if(![name hasPrefix:@"AWE"] && ![name hasPrefix:@"IES"]) continue;
+                for(NSString *s in @[@"tableView:willDisplayCell:forRowAtIndexPath:",
+                                     @"collectionView:willDisplayCell:forItemAtIndexPath:"]){
+                    SEL sel=NSSelectorFromString(s);
+                    if(!DYYYOwnMethod(cl5[i],sel)) continue;
+                    NSString *hk=[NSString stringWithFormat:@"%@|%@",name,s];
+                    if([gHooked containsObject:hk]) continue;
+                    [gHooked addObject:hk];
+                    Method m=class_getInstanceMethod(cl5[i],sel);
+                    IMP orig=method_getImplementation(m);
+                    method_setImplementation(m,imp_implementationWithBlock(^(id self,id tv,id cell,id ip){
+                        ((void(*)(id,SEL,id,id,id))orig)(self,sel,tv,cell,ip);
+                        if(DYYYAntiRecallEnabled() && gRecalledTexts.count)
+                            dispatch_async(dispatch_get_main_queue(), ^{ DYYYMarkScan(cell); });
+                    }));
+                }
+            }
+            free(cl5);
         }
         if (hooked) NSLog(@"[DYYY] 防撤回扫描补 hook %d 处", hooked);
     }
