@@ -5,6 +5,7 @@
 
 static NSMutableDictionary *gOrig; // "Class|sel" -> NSValue(IMP)
 static NSMutableSet *gRecalledTexts;
+static NSMutableDictionary *gTextByID;
 static NSMutableSet *gHooked; // 已 hook 的 Class|sel，防重扫重复包装
 @interface DYYYAntiRecall ()
 + (void)scanAndHook;
@@ -104,6 +105,9 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
                 } else if (!text.length) {
                     // 撤回后内容被清成空：恢复该气泡上一次的原文
                     NSString *prev = objc_getAssociatedObject(label, kPrevText);
+                    if (!prev.length) {
+                        @synchronized (gRecalledTexts) { prev = [gRecalledTexts anyObject]; }
+                    }
                     if (prev.length && ![prev hasSuffix:@"（已撤回）"])
                         text = [prev stringByAppendingString:@"（已撤回）"];
                 }
@@ -228,6 +232,50 @@ static BOOL DYYYOwnMethod(Class cls, SEL sel) {
                 }
             }
             free(cl3);
+        }
+
+        // 按消息 ID 缓存原文：模型对象被换新、内容为空时恢复
+        {
+            if(!gTextByID) gTextByID=[NSMutableDictionary dictionary];
+            int c4=objc_getClassList(NULL,0);
+            Class *cl4=(__unsafe_unretained Class*)malloc(sizeof(Class)*c4);
+            objc_getClassList(cl4,c4);
+            for(int i=0;i<c4;i++){
+                NSString *name=NSStringFromClass(cl4[i]);
+                if(![name containsString:@"Message"]) continue;
+                if(![name hasPrefix:@"AWE"] && ![name hasPrefix:@"TIM"] &&
+                   ![name hasPrefix:@"IES"]) continue;
+                for(NSString *s in @[@"text",@"content"]){
+                    SEL sel=NSSelectorFromString(s);
+                    if(!DYYYOwnMethod(cl4[i],sel)) continue;
+                    Method m=class_getInstanceMethod(cl4[i],sel);
+                    char rt[16]={0}; method_getReturnType(m,rt,sizeof(rt));
+                    if(rt[0]!='@') continue;
+                    NSString *hk=[NSString stringWithFormat:@"%@|get:%@",name,s];
+                    if([gHooked containsObject:hk]) continue;
+                    [gHooked addObject:hk];
+                    IMP orig=method_getImplementation(m);
+                    method_setImplementation(m,imp_implementationWithBlock(^id(id self){
+                        id v=((id(*)(id,SEL))orig)(self,sel);
+                        if(!DYYYAntiRecallEnabled()) return v;
+                        NSString *mid=nil;
+                        for(NSString *k in @[@"messageID",@"clientMessageID",@"awe_messageID",@"msgID",@"messageId"]){
+                            @try{ id x=[self valueForKey:k];
+                                if(x){mid=[x description];break;} }@catch(__unused NSException *e){}
+                        }
+                        if(!mid) return v;
+                        if([v isKindOfClass:NSString.class] && [v length]){
+                            @synchronized(gTextByID){ gTextByID[mid]=v; }
+                            return v;
+                        }
+                        NSString *cached=nil;
+                        @synchronized(gTextByID){ cached=gTextByID[mid]; }
+                        if(cached) @synchronized(gRecalledTexts){ [gRecalledTexts addObject:cached]; }
+                        return cached ?: v;
+                    }));
+                }
+            }
+            free(cl4);
         }
         if (hooked) NSLog(@"[DYYY] 防撤回扫描补 hook %d 处", hooked);
     }
